@@ -23,6 +23,10 @@
 # écrit dans un `.env` scratch, jamais affiché en clair) ; (2) fréquence/récence réelle des échecs
 # du Portier dans les logs de PRODUCTION (`~/GuitareHunter/logs/`, chemin absolu, lu même si ce job
 # tourne dans le répertoire scratch).
+# Repointé le 2026-11-30 (projet Silo, lecture seule) : vérifie si l'installation initiale de Silo
+# (chat privé, dépôt LudovicLebart/silo) peut être faite par ce workflow : droits sudo NOPASSWD,
+# Node, port 8095, accès GitHub SSH. N'exécute aucune commande sudo (seulement `sudo -n -l <cmd>`),
+# n'affiche aucune configuration (dépôt public : seulement OK / NON par vérification).
 # Pour lancer un autre script ponctuel, modifier la commande de l'étape ci-dessous.
 name: Run One-Off Script
 
@@ -41,35 +45,28 @@ jobs:
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
           tags: tag:ci
 
-      - name: Diagnostic lecture seule (clé TokenRouter + logs Portier de production)
+      - name: Diagnostic lecture seule - installation de Silo possible ?
         uses: appleboy/ssh-action@v1.0.3
-        env:
-          DOT_ENV: ${{ secrets.DOT_ENV }}
         with:
           host: ${{ secrets.SERVER_IP }}
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           timeout: 60s
-          command_timeout: 5m
-          envs: DOT_ENV
+          command_timeout: 2m
           script: |
-            echo "--- Présence de TOKENROUTER_API_KEY dans le secret DOT_ENV actuel (valeur jamais affichée) ---"
-            if [ -z "$DOT_ENV" ]; then
-              echo "⚠️ Secret DOT_ENV manquant."
-            elif printf '%s' "$DOT_ENV" | grep -q '^TOKENROUTER_API_KEY=.\+'; then
-              echo "✅ TOKENROUTER_API_KEY présente et non vide dans le secret DOT_ENV actuel."
-            else
-              echo "❌ TOKENROUTER_API_KEY ABSENTE ou vide dans le secret DOT_ENV actuel — c'est la cause."
-            fi
-
-            echo ""
-            echo "--- Occurrences 'Clé API TokenRouter manquante' dans les logs de PRODUCTION (bot_*.log, incl. rotations) ---"
-            grep -h "Clé API TokenRouter manquante" ~/GuitareHunter/logs/bot_*.log* 2>/dev/null | tail -20 || echo "(aucune occurrence trouvée dans les fichiers de log conservés)"
-
-            echo ""
-            echo "--- Toutes les erreurs du Portier réel (❌ [Portier réel...) récentes, quelle que soit la cause ---"
-            grep -h "❌ \[Portier réel" ~/GuitareHunter/logs/bot_*.log* 2>/dev/null | tail -20 || echo "(aucune occurrence trouvée)"
-
-            echo ""
-            echo "--- Dernières décisions du Portier ayant réussi (préuve que ça fonctionne à nouveau, ou pas) ---"
-            grep -h "👉 Verdict Portier" ~/GuitareHunter/logs/bot_*.log* 2>/dev/null | tail -10 || echo "(aucune occurrence trouvée)"
+            t() { if eval "$2" >/dev/null 2>&1; then echo "OK  $1"; else echo "NON $1"; fi; }
+            echo "--- sudo sans mot de passe (aucune commande exécutée, test -l uniquement) ---"
+            t "sudo général"                 "sudo -n true"
+            t "sudo tee /etc/systemd/system" "sudo -n -l tee /etc/systemd/system/silo.service"
+            t "sudo systemctl daemon-reload" "sudo -n -l systemctl daemon-reload"
+            t "sudo mkdir /srv/silo"         "sudo -n -l mkdir -p /srv/silo"
+            t "sudo visudo"                  "sudo -n -l visudo -cf /etc/sudoers.d/silo"
+            t "sudo tailscale funnel"        "sudo -n -l tailscale funnel status"
+            t "tailscale funnel sans sudo"   "tailscale funnel status"
+            t "sudo apt-get"                 "sudo -n -l apt-get install -y nodejs"
+            echo "--- Outils ---"
+            echo "node: $(/usr/bin/node -v 2>/dev/null || echo absent)   npm: $(/usr/bin/npm -v 2>/dev/null || echo absent)"
+            t "git" "command -v git"; t "python3" "command -v python3"; t "ssh-keygen" "command -v ssh-keygen"
+            t "port 8095 libre" "! ss -ltn 'sport = :8095' | grep -q LISTEN"
+            t "accès github.com:22 (ssh)" "timeout 8 bash -c '</dev/tcp/github.com/22'"
+            t "/srv existe" "test -d /srv"
