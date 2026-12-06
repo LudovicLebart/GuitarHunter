@@ -111,9 +111,6 @@ def main_loop(bot, pg_handler, stop_event, start_event, scan_stop_event):
             purge_func=bot.purge_rejected_images,
             bot_logger=bot.logger,
         )
-        # Le compteur de 6 h repart à zéro à chaque redémarrage/déploiement : sans ce passage
-        # initial, le nettoyage pouvait ne jamais s'exécuter (2026-12-06). Déjà en thread, gardé par is_cleaning.
-        bot.cleanup_sold_listings()
         while True:
             try:
                 scheduler.run_pending()
