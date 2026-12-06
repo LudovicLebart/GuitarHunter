@@ -794,6 +794,14 @@ class FacebookScraper:
                 self.logger.info(f"   🚫 Redirection détectée (URL actuelle: {page.url}) - Annonce supprimée.")
                 return False
 
+            # Le badge « Vendu » et les messages « contenu indisponible » sont rendus côté client :
+            # sans attendre le rendu, la recherche ci-dessous les manquait (2026-12-06).
+            try:
+                page.wait_for_selector("div[role='main']", timeout=self.config.timeout_selector)
+            except Exception as e:
+                self.logger.debug(f"Timeout check_listing_availability div[role='main']: {e}")
+            time.sleep(2)
+
             # 3. Vérification du titre (og:title) pour un marqueur de vente ajouté par le vendeur
             # sans suppression de l'annonce (ex: "VENDU - Fender Strat 62"). Recherche par
             # sous-chaîne (pas de regex ancrée comme pour les badges ci-dessous) : le marqueur peut
@@ -815,8 +823,15 @@ class FacebookScraper:
             unavailable_patterns = [
                 r"annonce n.est plus disponible",
                 r"listing is no longer available",
-                r"^(?:est )?vendu\s*!?$",       # Strict: "vendu", "est vendu", "vendu!"
-                r"^(?:is )?sold\s*!?$",         # Strict: "sold", "is sold", "sold!"
+                r"^(?:est )?vendu\s*(?:[!·\-–].{0,40})?$",   # "vendu", "est vendu", "vendu!", "Vendu · il y a 2 jours"
+                r"^(?:is )?sold\s*(?:[!·\-–].{0,40})?$",     # "sold", "is sold", "sold!", "Sold · 2 days ago"
+                # Annonce supprimée : Facebook garde souvent la page (ni 404 ni redirection) pour un visiteur anonyme
+                r"ce contenu n.est pas disponible",
+                r"cette annonce n.est pas disponible",
+                r"cette page n.est pas disponible",
+                r"this content isn.t available",
+                r"this listing isn.t available",
+                r"this page isn.t available",
                 r"plus disponible",
                 r"out of stock",
                 r"^expired$",
@@ -864,7 +879,8 @@ class FacebookScraper:
                 return False
 
         except Exception as e:
-            self.logger.warning(f"   ⚠️ Erreur durant le check availability: {e}")
+            self.availability_errors = getattr(self, 'availability_errors', 0) + 1
+            self.logger.warning(f"   ⚠️ Vérification impossible, annonce conservée par défaut ({clean_url if 'clean_url' in locals() else url}) : {e}")
             # En cas d'erreur (timeout), on préfère garder l'annonce (optimiste)
             return True
         finally:

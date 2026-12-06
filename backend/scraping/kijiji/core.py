@@ -759,6 +759,7 @@ class KijijiScraper:
                 return False
 
         except Exception as e:
+            self.availability_errors = getattr(self, 'availability_errors', 0) + 1
             self.logger.warning(f"   ⚠️ Erreur durant le check availability Kijiji: {e}")
             return True
         finally:

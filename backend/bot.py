@@ -1403,6 +1403,9 @@ class GuitarHunterBot:
                     deleted_count += 1
                 time.sleep(0.5)
         finally:
+            errors = getattr(scraper, 'availability_errors', 0)
+            if errors:
+                self.logger.warning(f"⚠️ Nettoyage : {errors}/{len(listings)} vérification(s) en échec (annonces conservées par défaut).")
             try:
                 scraper.close_session()
             except Exception as e:
