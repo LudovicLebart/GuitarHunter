@@ -33,19 +33,3 @@ def is_block_page_url(url):
     """True si `url` est une page de blocage anti-bot ou de connexion, pas une fiche."""
     url_lower = (url or '').lower()
     return any(m in url_lower for m in BLOCK_URL_MARKERS)
-
-
-def is_deleted_item_login_redirect(url):
-    """True si `url` est une page de connexion dont la destination (`next`) est l'accueil
-    Marketplace et non une fiche (2026-12-07). Pour un visiteur anonyme, Facebook renvoie une
-    annonce supprimée vers `/marketplace/`, puis cette page vers `/login/?next=%2Fmarketplace%2F` ;
-    un vrai blocage anti-bot garde l'annonce dans `next` (`.../marketplace/item/<id>/`)."""
-    from urllib.parse import urlparse, parse_qs
-    parsed = urlparse(url or '')
-    if '/login' not in parsed.path.lower():
-        return False
-    for nxt in parse_qs(parsed.query).get('next', []):
-        path = urlparse(nxt).path.lower().rstrip('/')
-        if path == '/marketplace':
-            return True
-    return False
