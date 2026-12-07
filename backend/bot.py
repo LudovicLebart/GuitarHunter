@@ -1384,16 +1384,27 @@ class GuitarHunterBot:
         le nombre d'annonces marquées vendues."""
         deleted_count = 0
         consecutive_blocks = 0
+        suspects, loaded, aborted = [], 0, False
         try:
             for item in listings:
                 if self._is_stop_requested():
                     self.logger.info("🛑 Nettoyage interrompu.")
+                    aborted = True
                     break
                 available = scraper.check_listing_availability(item['url'])
+                # Redirection « annonce supprimée » (Facebook anonyme) : mise de côté, décidée en fin de passe.
+                # Ne compte ni comme blocage ni comme remise à zéro du compteur.
+                if getattr(scraper, 'last_check_suspect', False) is True:
+                    suspects.append(item)
+                    time.sleep(0.5)
+                    continue
+                if getattr(scraper, 'last_check_loaded', False) is True:
+                    loaded += 1
                 if getattr(scraper, 'last_check_blocked', False):
                     consecutive_blocks += 1
                     if consecutive_blocks >= 3:
                         self.logger.warning("⚠️ Blocage anti-bot répété pendant le nettoyage : arrêt, annonces conservées.")
+                        aborted = True
                         break
                 else:
                     consecutive_blocks = 0
@@ -1402,6 +1413,17 @@ class GuitarHunterBot:
                     self.repo.mark_deal_as_sold(item['id'], 'Annonce indisponible ou vendue (détecté par le bot)')
                     deleted_count += 1
                 time.sleep(0.5)
+            if suspects:
+                self.logger.info(f"Nettoyage : {loaded} fiche(s) chargée(s) normalement, {len(suspects)} suppression(s) probable(s).")
+                # Garde-fou : tout redirigé (IP dégradée) ressemblerait à des suppressions en masse. On ne marque que si
+                # au moins autant de fiches se sont chargées normalement que de suspects, et si la passe est allée au bout.
+                if aborted or loaded < len(suspects):
+                    self.logger.warning(f"⚠️ {len(suspects)} annonce(s) suspecte(s) non marquée(s) ({loaded} fiche(s) chargée(s) normalement) : possible blocage.")
+                else:
+                    for item in suspects:
+                        self.logger.info(f"   📉 Marquage de l'annonce {item['id']} comme VENDUE (redirigée vers l'accueil Marketplace).")
+                        self.repo.mark_deal_as_sold(item['id'], 'Annonce supprimée (redirection vers Marketplace)')
+                        deleted_count += 1
         finally:
             errors = getattr(scraper, 'availability_errors', 0)
             if errors:

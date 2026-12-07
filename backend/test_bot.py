@@ -1072,6 +1072,59 @@ class TestCheckListingsAvailability(unittest.TestCase):
         self.bot.repo.mark_deal_as_sold.assert_not_called()
 
 
+class _FakeAvailabilityScraper:
+    """Rejoue une suite de résultats (available, suspect, loaded, blocked) sans navigateur."""
+    def __init__(self, results):
+        self._results = list(results)
+        self.last_check_suspect = self.last_check_loaded = self.last_check_blocked = False
+
+    def check_listing_availability(self, _url):
+        available, self.last_check_suspect, self.last_check_loaded, self.last_check_blocked = self._results.pop(0)
+        return available
+
+    def close_session(self):
+        pass
+
+
+class TestCleanupSuspectsDecision(unittest.TestCase):
+    """Annonces « supprimées » (redirection vers l'accueil) : marquées en fin de passe seulement si
+    au moins autant de fiches se sont chargées normalement que de suspects (2026-12-07)."""
+    LOADED = (True, False, True, False)
+    SUSPECT = (True, True, False, False)
+    BLOCKED = (True, False, False, True)
+
+    def setUp(self):
+        self.bot = _make_bot()
+        self.bot.repo = MagicMock()
+        self.bot._is_stop_requested = MagicMock(return_value=False)
+
+    def _run(self, results):
+        listings = [{"id": f"d{i}", "url": f"https://x/{i}"} for i in range(len(results))]
+        with patch("backend.bot.time.sleep"):
+            return self.bot._check_listings_availability(_FakeAvailabilityScraper(results), listings)
+
+    def test_tout_redirige_rien_marque(self):
+        self.assertEqual(self._run([self.SUSPECT] * 4), 0)
+        self.bot.repo.mark_deal_as_sold.assert_not_called()
+
+    def test_assez_de_fiches_chargees_marque_les_suspects(self):
+        self.assertEqual(self._run([self.SUSPECT, self.LOADED, self.LOADED]), 1)
+        self.bot.repo.mark_deal_as_sold.assert_called_once()
+        self.assertEqual(self.bot.repo.mark_deal_as_sold.call_args.args[0], "d0")
+
+    def test_moins_de_fiches_chargees_que_de_suspects_rien_marque(self):
+        self.assertEqual(self._run([self.SUSPECT, self.SUSPECT, self.LOADED]), 0)
+        self.bot.repo.mark_deal_as_sold.assert_not_called()
+
+    def test_coupe_circuit_des_blocages_rien_marque(self):
+        self.assertEqual(self._run([self.LOADED, self.LOADED, self.SUSPECT, self.BLOCKED, self.BLOCKED, self.BLOCKED]), 0)
+        self.bot.repo.mark_deal_as_sold.assert_not_called()
+
+    def test_suspects_d_affilee_ne_declenchent_pas_le_coupe_circuit(self):
+        results = [self.SUSPECT] * 3 + [self.LOADED] * 3
+        self.assertEqual(self._run(results), 3)
+        self.assertEqual(self.bot.repo.mark_deal_as_sold.call_count, 3)
+
 class TestRetryQueueRevue(unittest.TestCase):
     """Revue R-4-1 / R-4-2 : la file de ré-analyse utilise les photos stockées et n'écrase pas
     l'ancienne analyse par un résultat d'erreur."""
