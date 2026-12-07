@@ -1,7 +1,7 @@
 """Tests de `is_block_page_url` (revue R-3-2) : une page de blocage n'est pas une suppression."""
 import unittest
 
-from backend.sold_markers import is_block_page_url
+from backend.sold_markers import is_block_page_url, is_deleted_item_login_redirect
 
 
 class BlockPageUrlTest(unittest.TestCase):
@@ -22,6 +22,25 @@ class BlockPageUrlTest(unittest.TestCase):
             "", None,
         ):
             self.assertFalse(is_block_page_url(url), url)
+
+
+class DeletedItemRedirectTest(unittest.TestCase):
+    def test_annonce_supprimee(self):
+        for url in (
+            "https://www.facebook.com/login/?next=%2Fmarketplace%2F",
+            "https://www.facebook.com/login/?next=%2Fmarketplace",
+        ):
+            self.assertTrue(is_deleted_item_login_redirect(url), url)
+
+    def test_vrai_blocage_ou_fiche(self):
+        for url in (
+            "https://www.facebook.com/login/?next=https%3A%2F%2Fwww.facebook.com%2Fmarketplace%2Fitem%2F1%2F",
+            "https://www.facebook.com/login/?next=%2Fmarketplace%2Fitem%2F1",
+            "https://www.facebook.com/marketplace/",
+            "https://www.facebook.com/checkpoint/1/",
+            "", None,
+        ):
+            self.assertFalse(is_deleted_item_login_redirect(url), url)
 
 
 if __name__ == "__main__":
