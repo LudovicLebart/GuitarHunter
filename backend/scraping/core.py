@@ -22,7 +22,7 @@ from .parser import ListingParser
 from .catchup import CatchUpTracker
 from .scroll import ScrollProgress
 from .zone import card_verdict, may_try_gps_fallback
-from backend.sold_markers import find_sold_marker, is_block_page_url
+from backend.sold_markers import find_sold_marker, is_block_page_url, is_deleted_item_login_redirect
 
 class FacebookScraper:
     # Mémoire (par processus) des annonces déjà écartées par le GPS : sans elle, une carte hors zone serait
@@ -768,6 +768,8 @@ class FacebookScraper:
     def check_listing_availability(self, url):
         self._ensure_session()
         self.last_check_blocked = False
+        self.last_check_suspect = False   # redirection « annonce supprimée » : décidée en fin de passe (bot.py)
+        self.last_check_loaded = False    # la fiche s'est réellement chargée (témoin que la session n'est pas bloquée)
         is_available = True
         page = self.context.new_page()
         try:
@@ -786,6 +788,11 @@ class FacebookScraper:
             # 2. Vérification des redirections
             # Facebook redirige vers /marketplace/ (accueil) quand l'item est totalement supprimé
             # Page de connexion/captcha/point de contrôle : la fiche n'a pas été vue, ce n'est PAS une suppression.
+            if is_deleted_item_login_redirect(page.url):
+                # Suspect seulement : marquée vendue en fin de passe si assez de fiches se sont chargées normalement.
+                self.logger.info(f"   ❓ Suppression probable (annonce vérifiée: {clean_url} → redirigée vers: {page.url}), décision en fin de passe.")
+                self.last_check_suspect = True
+                return True
             if is_block_page_url(page.url):
                 self.logger.warning(f"   ⚠️ Blocage détecté (annonce vérifiée: {clean_url} → redirigée vers: {page.url}) - disponibilité indéterminée, annonce conservée.")
                 self.last_check_blocked = True
@@ -808,6 +815,7 @@ class FacebookScraper:
             # être noyé n'importe où dans un titre plus long. `og:title` reste présent même quand
             # Facebook gate le prix/les photos pour une session non authentifiée (voir CLAUDE.md).
             og_title = page.locator('meta[property="og:title"]').get_attribute('content')
+            self.last_check_loaded = bool(og_title)
             title_sold_marker = find_sold_marker(og_title)
             if title_sold_marker:
                 self.logger.info(f"   🚫 Marqueur de vente trouvé dans le titre ('{title_sold_marker}'): '{og_title}'")
