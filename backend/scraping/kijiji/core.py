@@ -704,7 +704,7 @@ class KijijiScraper:
                 return False
 
             if is_block_page_url(page.url):
-                self.logger.warning(f"   ⚠️ Blocage détecté (URL: {page.url}) - disponibilité indéterminée, annonce conservée.")
+                self.logger.warning(f"   ⚠️ Blocage détecté (annonce vérifiée: {clean_url} → redirigée vers: {page.url}) - disponibilité indéterminée, annonce conservée.")
                 self.last_check_blocked = True
                 return True
             if "/v-" not in page.url:
