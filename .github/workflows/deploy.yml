@@ -106,6 +106,7 @@ jobs:
             backend.api.test_restoration_api \
             backend.api.test_chat_api \
             backend.api.test_deals_api \
+            backend.api.test_ops_read \
             backend.api.test_users_api \
             backend.api.test_cities_api \
             backend.api.test_logs_api \

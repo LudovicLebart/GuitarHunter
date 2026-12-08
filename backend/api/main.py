@@ -34,7 +34,7 @@ except ImportError:  # pragma: no cover - dépend de l'environnement
 from backend.url_guard import is_listing_url, is_storage_image_url
 from backend.api.auth import get_admin_uid, get_current_uid, is_admin_uid, verify_token
 from backend.api.db import DATABASE_URL, close_pool, get_pool, init_pool
-from backend.api import (admin_repo, chat_claude, config_guard, chat_repo, cost_alert, index_version, input_guard, model_alerts, cities_repo, commands_repo, deals_repo, fiches_repo, leaf_config, leaf_repo, logs_repo, restoration_repo,
+from backend.api import (admin_repo, chat_claude, config_guard, chat_repo, cost_alert, index_version, input_guard, model_alerts, cities_repo, commands_repo, deals_repo, fiches_repo, leaf_config, leaf_repo, logs_repo, ops_read, restoration_repo,
                          shared_repo, usage_repo, users_repo)
 
 
@@ -49,6 +49,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Guitar Hunter API", lifespan=lifespan)
+app.include_router(ops_read.router)   # lecture seule, protégée par OPS_READ_TOKEN (désactivée sans elle)
 
 logger = logging.getLogger(__name__)
 
