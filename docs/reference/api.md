@@ -25,6 +25,8 @@ Un service **FastAPI** asynchrone (un seul processus uvicorn, pool asyncpg de 1 
 | GET | `/commands/{id}` | État d'une commande de l'appelant (`status`, `error`) |
 | POST | `/usage` (204) | Enregistre l'usage d'un tour de chat **Gemini** posté par le navigateur ; bornes 0 à 5 000 000 par compteur, refus des modèles `claude*` (enregistrés par le serveur), déclenche l'alerte de coût |
 | GET | `/logs?limit=` (1 à 1 000) | Derniers journaux du bot de l'appelant |
+| GET | `/ops/logs?since=&until=&contains=&level=&user_prefix=&archive=&limit=` (1 à 5 000) | **Diagnostic, lecture seule.** Journaux de tous les utilisateurs (ou d'un préfixe d'uid), `archive=true` pour `logs_archive`. Jeton `OPS_READ_TOKEN` (pas Firebase) ; 404 si la variable est absente |
+| GET | `/ops/deal-status?ids=` (≤ 200) | **Diagnostic, lecture seule.** `status`, `verdict`, `sold_at`, `sold_notes` des annonces ; ni titre ni URL. Même jeton |
 
 ### Annonces
 | Méthode | Chemin | Rôle |

@@ -120,6 +120,8 @@ Chaque cycle se termine par un journal `📊 Résumé du cycle …` et la purge 
 ## Nettoyage des annonces vendues (`CLEANUP`, toutes les 6 h)
 Lance `_perform_cleanup` dans un thread : prend un permis, liste les annonces de **cet utilisateur** au statut `analyzed`, vérifie chaque lien avec le scraper de sa source (0,5 s entre deux) et marque `sold` (global) toute annonce indisponible. Un seul nettoyage à la fois par bot (`is_cleaning`).
 
+Depuis le 2026-12-07, Facebook anonyme renvoie une annonce supprimée vers `login/?next=%2Fmarketplace%2F` : le scraper la note **suspecte** (`last_check_suspect`) et la conserve sur le moment. `_check_listings_availability` marque les suspects **en fin de passe**, seulement si la passe est allée au bout et si au moins autant de fiches se sont chargées normalement (`last_check_loaded`, `og:title` présent) que de suspects ; sinon avertissement « suspecte(s) non marquée(s) … possible blocage ». Un suspect ne compte pas dans les 3 blocages consécutifs qui interrompent la passe. Les vérifications en échec (timeout, exception) sont comptées (`availability_errors`) et signalées en fin de passe ; la fiche reste conservée. Limite connue : une annonce active isolée redirigée à tort serait marquée vendue, et un `sold` n'est jamais rétabli automatiquement. Résultat en production : encore insuffisant (voir `TODO.md`).
+
 ## File de ré-analyse (`process_retry_queue`)
 Le thread `monitor_retries` lit toutes les 5 s les annonces `status = 'retry_analysis'` (file **globale**, tous utilisateurs), applique les mots-clés d'exclusion, ré-analyse (`analyze_deal`) et écrit le résultat ; en cas d'exception, `status = 'analysis_failed'`. `REANALYZE_ALL` ne fait que passer en `retry_analysis` les annonces `analyzed` visibles de l'utilisateur.
 

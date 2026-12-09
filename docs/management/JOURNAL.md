@@ -13,6 +13,8 @@ Le journal est découpé **par semaine ISO** (lundi → dimanche) : un fichier `
 
 | Semaine | Période | Entrées |
 |---|---|---|
+| [2026-W50](journal/2026-W50.md) | 2026-12-07 → 2026-12-13 | 2 |
+| [2026-W49](journal/2026-W49.md) | 2026-11-30 → 2026-12-06 | 1 |
 | [2026-W48](journal/2026-W48.md) | 2026-11-23 → 2026-11-29 | 10 |
 | [2026-W47](journal/2026-W47.md) | 2026-11-16 → 2026-11-22 | 3 |
 | [2026-W46](journal/2026-W46.md) | 2026-11-09 → 2026-11-15 | 6 |
