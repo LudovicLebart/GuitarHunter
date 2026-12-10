@@ -34,6 +34,7 @@ REGION_ALIASES = {
     "nouveau-brunswick": ("nb", "new brunswick"), "new brunswick": ("nb", "nouveau-brunswick"),
     "nouvelle-écosse": ("ns", "nova scotia"), "nova scotia": ("ns", "nouvelle-écosse"),
     "manitoba": ("mb",), "saskatchewan": ("sk",),
+    "île-de-france": ("ile-de-france", "idf", "france"), "ile-de-france": ("île-de-france", "idf", "france"),
 }
 
 PROVINCE_CODES = {
@@ -41,6 +42,7 @@ PROVINCE_CODES = {
     "british columbia": "BC", "colombie-britannique": "BC", "alberta": "AB",
     "nouveau-brunswick": "NB", "new brunswick": "NB",
     "nouvelle-écosse": "NS", "nova scotia": "NS", "manitoba": "MB", "saskatchewan": "SK",
+    "île-de-france": "IDF", "ile-de-france": "IDF",  # Paris (France) : les cartes affichent « Paris, IDF »
 }
 
 # Régions administratives du Québec, telles que Facebook les affiche entre parenthèses.
