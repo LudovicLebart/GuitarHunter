@@ -204,6 +204,7 @@ jobs:
         uses: appleboy/ssh-action@v1.0.3
         env:
           DOT_ENV: ${{ secrets.DOT_ENV }}
+          OPS_READ_TOKEN: ${{ secrets.OPS_READ_TOKEN }}
           FIREBASE_SERVICE_ACCOUNT_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_KEY }}
         with:
           host: ${{ secrets.SERVER_IP }}
@@ -211,7 +212,7 @@ jobs:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           timeout: 60s
           command_timeout: 10m
-          envs: DOT_ENV,FIREBASE_SERVICE_ACCOUNT_KEY
+          envs: DOT_ENV,OPS_READ_TOKEN,FIREBASE_SERVICE_ACCOUNT_KEY
           script: |
             mkdir -p ~/GuitareHunter
             cd ~/GuitareHunter
@@ -233,6 +234,12 @@ jobs:
               # Reste actif par utilisateur seulement si leafConfig.enabled ; sujet ntfy ci-dessous (DOT_ENV peut le surcharger).
               grep -q '^LEAF_ENABLED=' .env || printf '\nLEAF_ENABLED=true\n' >> .env
               grep -q '^LEAF_NTFY_TOPIC=' .env || printf 'LEAF_NTFY_TOPIC=guitarhunter-leaf-a7c5cbf3\n' >> .env   # sujet ntfy des Leaf (non secret, décision 2026-11-22)
+              # Routes de diagnostic /ops/* de l'API (2026-12-10) : jeton lu dans un secret GitHub DÉDIÉ `OPS_READ_TOKEN`,
+              # pour ne pas avoir à remplacer tout `DOT_ENV`. Absent = routes désactivées (404). Un `DOT_ENV` qui le porte déjà gagne.
+              if [ -n "$OPS_READ_TOKEN" ] && ! grep -q '^OPS_READ_TOKEN=' .env; then
+                printf '\nOPS_READ_TOKEN=%s\n' "$OPS_READ_TOKEN" >> .env
+                echo "✅ OPS_READ_TOKEN ajouté au .env (secret dédié)."
+              fi
             fi
 
             # Création/Mise à jour de la clé Firebase
