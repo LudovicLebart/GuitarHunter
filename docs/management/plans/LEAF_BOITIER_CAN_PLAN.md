@@ -19,16 +19,66 @@ On branche le boîtier sur la prise de diagnostic (OBD-II) pendant l'essai routi
 
 **À construire en priorité :**
 1. Décodeur Python sur l'ordinateur (phase 0 ci-dessous).
-2. Boîtier « essai » : ESP32-S3, transceiver CAN (TJA1044T/3 ou TCAN1044A) **résistance de 120 ohms retirée**, MCP2518FD + second transceiver (lecture simultanée EV-CAN et CAR-CAN, utile pour la mesure sous effort), convertisseur 12 V → 5 V avec fusible 1 A, diode TVS et protection inversion, prise OBD-II mâle.
-3. Programme du boîtier : interrogation de la batterie en lecture seule (UDS 0x21, liste blanche) + écoute passive du courant.
+2. Boîtier « essai » : une carte toute faite **Waveshare ESP32-S3-CAN-2CH** (ESP32-S3 + deux ports CAN isolés + boîtier), un câble OBD-II mâle à fils nus, une batterie USB. Aucune soudure. Détail dans la liste d'achat (§0 bis).
+3. Programme du boîtier : interrogation de la batterie en lecture seule (UDS 0x21, liste blanche) sur CAR-CAN + écoute passive du courant sur EV-CAN.
 4. Page sur le téléphone (Wi-Fi / WebSocket) : résultats et rapport.
 
-**Reporté après l'achat** : deep sleep < 1 mA, coupure de la microSD par MOSFET, synchronisation Wi-Fi à la maison et base Time-Series, modèle d'autonomie hivernale.
+**Simplifications retenues pour l'essai (révision du 2026-12-13) :**
+- **Carte toute faite au lieu d'un montage de modules.** La carte Waveshare a déjà l'ESP32-S3, deux ports CAN isolés avec protection TVS, des bornes à vis, une horloge (RTC PCF85063) et un boîtier. Plus de transceiver, de MCP2518FD ni de convertisseur à câbler.
+- **Résistance de 120 ohms : rien à dessouder.** Sur cette carte, elle est **débranchée par défaut** (cavalier non posé). Dans la voiture : cavaliers **retirés**. Sur le banc à la maison : cavaliers **posés** sur les deux cartes. Contrôle au multimètre avant chaque essai (voir « Vérifications »).
+- **Alimentation par batterie USB (USB-C), pas par la voiture.** Pendant l'essai, le boîtier ne touche pas au 12 V du vendeur : seulement les fils CAN. Plus besoin de fusible, de TVS d'alimentation ni de protection inversion pour l'essai. Le fil de la broche 16 (+12 V) du câble OBD est **isolé** (gaine ou ruban), jamais laissé nu. L'alimentation par la broche 16 (avec fusible) est reportée à l'usage permanent.
+- **Pas de microSD pour l'essai.** Le rapport est enregistré sur le téléphone.
+- **Tension de la 12 V** : lue par le CAN (pas de pont diviseur).
+
+**Quel bus pour quoi (prise OBD-II) :**
+- **CAR-CAN (broches 6 H / 14 L)** : interrogation du BMS (0x79B → 0x7BB), comme LeafSpy. Fonctionne sur **toutes les années**, contact mis (la passerelle transmet la demande).
+- **EV-CAN (broches 13 H / 12 L)** : écoute passive du courant (0x1DB, 100 Hz) pour la mesure sous effort. Disponible sur **AZE0 (2013-2017)**. Sur **ZE1 (2018+)**, la prise OBD passe par une passerelle (module « CAN gateway ») : l'EV-CAN n'y est pas visible directement et la prise ne répond que contact mis. Sur ZE1, le courant viendra donc des réponses du BMS (à confirmer en phase 0).
+- **Masse** : broche 5 (masse signal). La carte n'a pas de borne de masse côté CAN dans sa documentation : vérifier le schéma Waveshare à la réception ; s'il y a un point de masse côté CAN, le relier à la broche 5.
+- Le programme ne branche jamais l'EV-CAN en émission : **écoute seule** sur ce port. Les demandes au BMS passent uniquement par le CAR-CAN, avec la liste blanche.
+
+**Vérifications avant chaque essai (multimètre) :**
+1. Boîtier débranché : entre CAN-H et CAN-L de chaque port de la carte → **circuit ouvert** (cavalier 120 ohms bien retiré).
+2. Voiture éteinte, câble branché sur la prise OBD sans le boîtier : entre broches 6 et 14 → **environ 60 ohms** (le bus a déjà ses deux résistances). Même mesure entre 13 et 12 sur une AZE0.
+3. Couleurs des fils du câble OBD : vérifier chaque fil utile avec le multimètre (bip) au lieu de se fier à une notice.
+
+**Reporté après l'achat** : deep sleep < 1 mA (la consommation au repos de la carte Waveshare n'est pas publiée : à mesurer, un montage sur mesure sera peut-être nécessaire, §3), alimentation par la broche 16 avec fusible et TVS, microSD, GPS, synchronisation Wi-Fi à la maison et base Time-Series, modèle d'autonomie hivernale.
 
 **Points d'attention :**
-- Le premier branchement réel risque d'être sur la voiture d'un vendeur : si possible, faire un premier essai sur une Leaf connue.
-- Leaf ZE1 (2018+) : possible passerelle de sécurité (SGW) sur la prise OBD-II, à vérifier avant de viser ces années.
+- Le premier branchement réel risque d'être sur la voiture d'un vendeur : le banc à deux cartes (§0 bis) permet de tout tester à la maison avant ; si possible, faire aussi un premier essai sur une Leaf connue.
+- Leaf ZE1 (2018+) : interrogation du BMS possible par la prise OBD contact mis ; écoute passive de l'EV-CAN impossible par la prise (il faudrait un câble de dérivation derrière le tableau de bord, seulement après l'achat).
 - Leaf 30 kWh (2016-2017) : vérifier la mise à jour BMS (bulletin Nissan **NTB18-039**) ; sans elle, le SOH, les Ah et les GIDs sont sous-estimés.
+
+## 0 bis. Liste d'achat (révisée le 2026-12-13)
+
+Prix en dollars canadiens, approximatifs, avant taxes. « Vérifié » = prix vu sur le site du vendeur le 2026-12-13 ; « estimé » = le site n'a pas pu être lu, prix habituel du marché.
+
+### À acheter maintenant (essai routier + banc à la maison)
+
+| # | Pièce (modèle exact) | Qté | Pourquoi | Prix approx. | Où au Canada |
+|---|---|---|---|---|---|
+| 1 | **Waveshare ESP32-S3-CAN-2CH-U** (SKU 35882, version antenne externe ; la version à antenne intégrée SKU 35815 était en rupture) | 1 | Le boîtier de l'essai : ESP32-S3, deux ports CAN isolés (CAR-CAN + EV-CAN), bornes à vis, boîtier | ~31 $ (vérifié : 21,99 $ US) | waveshare.com (livraison depuis la Chine, 1 à 3 semaines, frais de port calculés à la commande, taxes à payer à la livraison) |
+| 2 | **Waveshare ESP32-S3-RS485-CAN** (SKU 32154) | 1 | Carte « fausse voiture » sur le banc : elle joue le rôle du BMS pour tester le programme à la maison, sans voiture. Sert aussi de rechange | ~27 $ (vérifié : 18,99 $ US) | waveshare.com, dans la même commande (aussi vendue sur Amazon.ca, prix non vérifié) |
+| 3 | **Câble OBD-II (J1962) mâle 16 broches → fils nus, 16 fils**, environ 1 m (ex. XMSJSIY 1 m ou CERRXIAN 1,5 m) | 1 | Relie la prise OBD de la voiture aux bornes à vis | ~15-25 $ (estimé) | Amazon.ca |
+| 4 | **Batterie externe USB** (celle du téléphone suffit) + **câble USB-C** qui transporte les données | 1 + 1 | Alimente le boîtier pendant l'essai ; le câble sert aussi à programmer la carte depuis l'ordinateur | 0 $ si déjà chez toi, sinon ~25 $ + ~10 $ (estimé) | Canadian Tire, Best Buy, Amazon.ca |
+| 5 | **Multimètre avec pince à dénuder** (ex. Mastercraft trousse multimètre 5 fonctions, Canadian Tire n° 052-0064) | 1 | Contrôles avant chaque essai (120 ohms, 60 ohms, couleurs des fils) | ~25-35 $ (estimé), seulement si tu n'en as pas | Canadian Tire |
+| 6 | **Gaine thermorétractable (assortiment) ou ruban électrique** | 1 | Isoler les fils inutilisés du câble OBD, surtout la broche 16 (+12 V) | ~8-12 $ (estimé) | Canadian Tire |
+| 7 | **Bout de câble Ethernet** (récupération) | 1 | Ses paires torsadées relient les deux cartes sur le banc | 0 $ | Récupération |
+
+**Total « maintenant » : environ 120 à 160 $**, selon ce que tu as déjà (frais de port Waveshare en plus).
+
+### Plus tard (après l'achat de la Leaf)
+
+| Pièce (modèle exact) | Pourquoi | Prix approx. | Où au Canada |
+|---|---|---|---|
+| **Porte-fusible en ligne ATO** (Littelfuse, Canadian Tire n° 020-0003) + **fusible ATO 1 A** | Alimenter le boîtier par la broche 16 en permanence | ~10 $ (estimé) | Canadian Tire |
+| **Diode TVS SMBJ18A** (Littelfuse) | Protection contre les surtensions du 12 V en usage permanent | ~2 $ (estimé) | Digi-Key Canada |
+| **Pile pour l'horloge de la carte** (connecteur SH1.0, rechargeable, voir la doc Waveshare) | Garder l'heure quand le boîtier est débranché | ~5 $ (estimé) | waveshare.com |
+| **Module microSD SPI + carte SanDisk High Endurance 32 Go** | Enregistrer chaque trajet (froid -25 °C) | ~25 $ (estimé) | Amazon.ca, Best Buy |
+| **Module GPS u-blox NEO-M9N** (ex. carte SparkFun NEO-M9N) | Vitesse et altitude pour le modèle d'hiver | ~70-100 $ (estimé) | Digi-Key Canada, RobotShop |
+| **Câble de dérivation CAN pour ZE1** (seulement si tu achètes une 2018+) | Écoute passive de l'EV-CAN derrière le tableau de bord | à voir | openenergymonitor (fabricant OVMS) |
+| Composants du montage basse consommation (§3 : buck faible Iq, transceivers à Standby) | Seulement si la carte Waveshare consomme trop au repos pour rester branchée | ~30-50 $ (estimé) | Digi-Key Canada |
+
+Retirés de la liste par rapport au plan d'origine : MCP2518FD et seconds transceivers (déjà sur la carte), RTC DS3231 (déjà sur la carte), convertisseur 12 V → 5 V (la carte accepte 7 à 36 V), dongle STN (refusé : le banc à deux cartes le remplace).
 
 ## 1. Vision (usage permanent, après l'achat)
 
@@ -57,6 +107,8 @@ ESP32-S3 et découplage strict en deux couches :
 | Interface conducteur | PWA React/Vite via Wi-Fi / WebSocket | Écran de conduite + vue diagnostic (Android et iOS Safari) |
 
 ## 3. Matériel (BOM) et sécurité
+
+> Ce tableau est le montage **sur mesure** de l'usage permanent (basse consommation). Pour l'essai routier, la carte Waveshare de la liste d'achat (§0 bis) le remplace.
 
 | Composant | Référence | Notes |
 |---|---|---|
@@ -125,7 +177,7 @@ Points de variation : brochage ; écoute passive (Leaf, Tesla) ou requêtes acti
 
 | Risque | Mitigation | Critère |
 |---|---|---|
-| Résistance 120 ohms en trop | La dessouder | Circuit ouvert au multimètre |
+| Résistance 120 ohms en trop | Cavalier retiré (carte Waveshare) ou résistance dessoudée (montage sur mesure) | Circuit ouvert au multimètre ; ~60 ohms entre 6 et 14 côté voiture |
 | Décharge de la 12 V | Standby, buck Iq faible, SD coupée, veille sur silence CAN, coupure < 12,0 V | < 1 mA sur 48 h |
 | Perturbation du bus | Pas de bascule de mode, liste blanche UDS, passif en phase 1 | Zéro code défaut après 500 km |
 | Bruit de la mesure sous charge | Courant stable ±10 % sur 1,5-2 s, régression V(I) | < 10 % d'écart entre 2 trajets similaires |
@@ -137,8 +189,8 @@ Points de variation : brochage ; écoute passive (Leaf, Tesla) ou requêtes acti
 - [ ] Choisir l'emplacement du code (dossier dans ce dépôt ou dépôt séparé ; le plan d'origine prévoyait `/firmware`, `/decoder-python`, `/drivers`, `/backend-timeseries`, `/pwa-dashboard`, `/docs-dbc`).
 - [ ] Récupérer les DBC Leaf (EV-CAN, CAR-CAN) et documenter les facteurs d'échelle.
 - [ ] Figer le schéma canonique.
-- [ ] Commander le kit « essai routier » (§0).
-- [ ] Banc : retirer les résistances de 120 ohms, schéma de câblage.
+- [ ] Commander le kit « essai routier » (liste d'achat §0 bis).
+- [ ] Banc à deux cartes : cavaliers 120 ohms posés sur le banc, retirés pour la voiture ; schéma de câblage OBD → bornes.
 - [ ] Premiers tests Python du décodeur (passif + ISO-TP).
 
 ## Liens
