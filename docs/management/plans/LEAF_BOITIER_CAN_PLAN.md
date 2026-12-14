@@ -1,56 +1,79 @@
-# Plan — Boîtier de diagnostic Leaf « LeafSpy Maison » (télémétrie CAN et autonomie hivernale)
+# Plan — Boîtier de diagnostic Leaf « LeafSpy Maison » (matériel)
 
-> **Origine** : rapatrié le 2026-12-13 du document Google Drive « Plan de projet — LeafSpy Maison (Télémétrie CAN & Autonomie Hivernale) » (rédigé le 2026-11-23, source historique). **Ce fichier est désormais la référence.**
-> **Décision de l'utilisateur (2026-12-13)** : pas d'achat de LeafSpy. Le boîtier sert **d'abord à choisir la voiture** : on le branche pendant l'essai routier avant achat (section 0). L'usage permanent dans la voiture achetée vient ensuite.
-> Dépôt public : aucune trace CAN réelle, aucun VIN, aucune annonce versionnés.
+> **Origine** : rapatrié le 2026-12-13 du document Google Drive « Plan de projet — LeafSpy Maison (Télémétrie CAN & Autonomie Hivernale) » (rédigé le 2026-11-23, source historique). **Ce fichier est la référence pour le matériel.**
+> **Révision complète du 2026-12-14** : matériel figé sur la carte **Waveshare ESP32-S3-CAN-2CH** seule (décision de l'utilisateur), banc d'essai avec cette seule carte, plan logiciel séparé : [`LEAF_BOITIER_LOGICIEL_PLAN.md`](LEAF_BOITIER_LOGICIEL_PLAN.md) (programme du boîtier, page du téléphone, lien avec Leaf Hunter).
+> **Décisions de l'utilisateur** : pas d'achat de LeafSpy ni de dongle (2026-12-13). Le boîtier sert **d'abord à choisir la voiture** pendant l'essai routier avant achat ; l'usage permanent vient après l'achat (§1 à §5).
+> Dépôt public : aucune trace CAN réelle, aucun VIN, aucune annonce, aucun rapport d'essai versionnés.
 
 ## 0. Usage prioritaire : l'essai routier avant achat
 
-On branche le boîtier sur la prise de diagnostic (OBD-II) pendant l'essai routier chez le vendeur, puis on le débranche. Il remplace LeafSpy et mesure davantage.
+On branche le boîtier sur la prise de diagnostic (OBD-II) pendant l'essai routier chez le vendeur, puis on le débranche. Il fait ce que fait LeafSpy et mesure en plus chaque cellule pendant l'effort.
 
-**Qui sert à quoi :**
-- **Le téléphone sert pendant l'essai.** Il se connecte au boîtier en Wi-Fi et affiche les résultats en direct, puis le rapport de l'essai. Aucun ordinateur chez le vendeur.
-- **L'ordinateur sert seulement chez soi**, pour fabriquer et mettre au point le système (décodeur, programme du boîtier, tests).
+### 0.1 Qui sert à quoi
+- **Le téléphone sert pendant l'essai.** Il se connecte au Wi-Fi du boîtier, affiche les mesures en direct, puis le rapport de l'essai. Aucun ordinateur chez le vendeur.
+- **L'ordinateur sert seulement chez soi**, pour fabriquer et mettre au point le système (décodeur, programme du boîtier, tests sur le banc).
+- **Leaf Hunter** (le site) reçoit le rapport après l'essai et l'ajoute à la fiche de l'annonce.
 
-**Mesures pendant l'essai :**
-- À l'arrêt : santé de la batterie (SOH), capacité réelle (Ah), énergie disponible (GIDs → kWh), tension des 96 paires de cellules et écart max-min, températures du pack, tension de la batterie 12 V.
-- En roulant, pendant une accélération franche (courant stable) : chute de tension de chaque cellule sous l'effort, pour repérer une cellule fatiguée.
-- À la fin : rapport de l'essai sur le téléphone, à rattacher à l'annonce dans Leaf Hunter (checklist d'inspection).
+### 0.2 Ce que l'essai mesure
+- **À l'arrêt, contact mis** : santé de la batterie (SOH), capacité réelle (Ah), Hx, énergie disponible (GIDs → kWh), tension des 96 paires de cellules et écart entre la plus haute et la plus basse, 4 températures du pack, tension de la batterie 12 V.
+- **En roulant, pendant une accélération franche** : chute de tension de chaque cellule sous l'effort, pour repérer une cellule fatiguée (résistance interne).
+- **À la fin** : rapport sur le téléphone, envoyé ensuite à Leaf Hunter.
 
-**À construire en priorité :**
-1. Décodeur Python sur l'ordinateur (phase 0 ci-dessous).
-2. Boîtier « essai » : une carte toute faite **Waveshare ESP32-S3-CAN-2CH** (ESP32-S3 + deux ports CAN isolés + boîtier), un câble OBD-II mâle à fils nus, une batterie USB. Aucune soudure. Détail dans la liste d'achat (§0 bis).
-3. Programme du boîtier : interrogation de la batterie en lecture seule (UDS 0x21, liste blanche) sur CAR-CAN + écoute passive du courant sur EV-CAN.
-4. Page sur le téléphone (Wi-Fi / WebSocket) : résultats et rapport.
+### 0.3 Le matériel retenu : une seule carte
+**Waveshare ESP32-S3-CAN-2CH** (version -U, antenne externe fournie). Ce qu'elle a déjà :
+- un ESP32-S3 (Wi-Fi, 16 Mo de mémoire flash) ;
+- **deux ports CAN isolés** avec protection TVS et bornes à vis : un port passe par le contrôleur CAN interne de l'ESP32-S3 (« TWAI », GPIO15/16), l'autre par un contrôleur XL2515 (compatible MCP2515, relié en SPI) ;
+- une résistance de 120 ohms par port, **débranchée par défaut** (cavalier non posé) ;
+- une horloge (RTC PCF85063), boutons BOOT et RESET, voyants CAN (vert = envoi, bleu = réception) ;
+- alimentation par USB-C (5 V) ou par bornier 7-36 V ; boîtier pour rail DIN.
 
-**Simplifications retenues pour l'essai (révision du 2026-12-13) :**
-- **Carte toute faite au lieu d'un montage de modules.** La carte Waveshare a déjà l'ESP32-S3, deux ports CAN isolés avec protection TVS, des bornes à vis, une horloge (RTC PCF85063) et un boîtier. Plus de transceiver, de MCP2518FD ni de convertisseur à câbler.
-- **Résistance de 120 ohms : rien à dessouder.** Sur cette carte, elle est **débranchée par défaut** (cavalier non posé). Dans la voiture : cavaliers **retirés**. Sur le banc à la maison (voir « Banc avec une seule carte ») : cavaliers **posés** sur les deux ports, sur le banc uniquement. Contrôle au multimètre avant chaque essai (voir « Vérifications »).
-- **Alimentation par batterie USB (USB-C), pas par la voiture.** Pendant l'essai, le boîtier ne touche pas au 12 V du vendeur : seulement les fils CAN. Plus besoin de fusible, de TVS d'alimentation ni de protection inversion pour l'essai. Le fil de la broche 16 (+12 V) du câble OBD est **isolé** (gaine ou ruban), jamais laissé nu. L'alimentation par la broche 16 (avec fusible) est reportée à l'usage permanent.
-- **Pas de microSD pour l'essai.** Le rapport est enregistré sur le téléphone.
-- **Tension de la 12 V** : lue par le CAN (pas de pont diviseur).
+**Pas besoin** de transceiver séparé, de MCP2518FD, de convertisseur 12 V, ni de soudure.
 
-**Quel bus pour quoi (prise OBD-II) :**
-- **CAR-CAN (broches 6 H / 14 L)** : interrogation du BMS (0x79B → 0x7BB), comme LeafSpy. Fonctionne sur **toutes les années**, contact mis (la passerelle transmet la demande).
-- **EV-CAN (broches 13 H / 12 L)** : écoute passive du courant (0x1DB, 100 Hz) pour la mesure sous effort. Disponible sur **AZE0 (2013-2017)**. Sur **ZE1 (2018+)**, la prise OBD passe par une passerelle (module « CAN gateway ») : l'EV-CAN n'y est pas visible directement et la prise ne répond que contact mis. Sur ZE1, le courant viendra donc des réponses du BMS (à confirmer en phase 0).
-- **Masse** : broche 5 (masse signal). La carte n'a pas de borne de masse côté CAN dans sa documentation : vérifier le schéma Waveshare à la réception ; s'il y a un point de masse côté CAN, le relier à la broche 5.
-- Le programme ne branche jamais l'EV-CAN en émission : **écoute seule** sur ce port. Les demandes au BMS passent uniquement par le CAR-CAN, avec la liste blanche.
+### 0.4 Branchement sur la prise OBD
 
-**Banc avec une seule carte (décision du 2026-12-14) :** la 2e carte est émulée par la même carte. On relie ses deux ports entre eux avec deux fils torsadés (CAN_1 H ↔ CAN_2 H, CAN_1 L ↔ CAN_2 L) et on pose les deux cavaliers de 120 ohms. Un port joue la **fausse Leaf** : il répond aux demandes 0x79B par des réponses 0x7BB inventées (SOH, cellules) et envoie un faux courant 0x1DB. L'autre port joue le **boîtier** normal. On teste ainsi tout le chemin (demande, réponse en plusieurs trames, décodage, page du téléphone) sans voiture. Les trames de la fausse Leaf sont **inventées** (dépôt public : aucune trace réelle). Avant l'essai : enlever les deux fils du banc et **retirer les deux cavaliers**, puis faire la vérification 1. Complément : le mode « self-test » du contrôleur CAN (la carte reçoit ses propres trames, sans fil).
+| Prise OBD (broche) | Bus | Va sur | Rôle pendant l'essai |
+|---|---|---|---|
+| 13 (H) / 12 (L) | EV-CAN | port **TWAI** de la carte | **Écoute seule** : courant et tension du pack (0x1DB, 100 Hz), GIDs (0x5BC). File de réception du TWAI, à l'aise sur ce bus chargé |
+| 6 (H) / 14 (L) | CAR-CAN | port **XL2515** de la carte | **Questions au BMS** (0x79B → 0x7BB), comme LeafSpy. Peu de trafic utile : filtre matériel sur 0x7BB, réponses espacées par le boîtier (voir plan logiciel) |
+| 5 | masse signal | point de masse côté CAN, **s'il existe** sur le schéma | Référence de masse. À vérifier sur le schéma Waveshare à la réception (la doc ne montre pas de borne de masse côté CAN) |
+| 16 | +12 V permanent | **rien** (fil isolé) | Pas utilisé pendant l'essai |
+| 4, autres | — | **rien** (fils isolés) | — |
 
-**Vérifications avant chaque essai (multimètre) :**
-1. Boîtier débranché : entre CAN-H et CAN-L de chaque port de la carte → **circuit ouvert** (cavalier 120 ohms bien retiré).
-2. Voiture éteinte, câble branché sur la prise OBD sans le boîtier : entre broches 6 et 14 → **environ 60 ohms** (le bus a déjà ses deux résistances). Même mesure entre 13 et 12 sur une AZE0.
-3. Couleurs des fils du câble OBD : vérifier chaque fil utile avec le multimètre (bip) au lieu de se fier à une notice.
+- **Quel port est lequel** (CAN_1 ou CAN_2 = TWAI ?) : à confirmer avec le schéma et un test sur le banc à la réception (étape L1 du plan logiciel). Le tableau ci-dessus dit quel *contrôleur* va sur quel bus ; on écrit ensuite sur le boîtier les bonnes étiquettes.
+- **Toutes les années** : les questions au BMS par le CAR-CAN marchent contact mis (la passerelle de la voiture transmet).
+- **Leaf ZE1 (2018 et plus)** : la prise OBD passe par une passerelle (« CAN gateway ») ; l'EV-CAN n'y est pas visible et la prise ne répond que contact mis. Le port TWAI reste donc silencieux ; le courant viendra des réponses du BMS (à confirmer, plan logiciel). La mesure sous effort sera moins fine que sur une AZE0 (2013-2017).
 
-**Reporté après l'achat** : deep sleep < 1 mA (la consommation au repos de la carte Waveshare n'est pas publiée : à mesurer, un montage sur mesure sera peut-être nécessaire, §3), alimentation par la broche 16 avec fusible et TVS, microSD, GPS, synchronisation Wi-Fi à la maison et base Time-Series, modèle d'autonomie hivernale.
+### 0.5 Alimentation pendant l'essai
+Par **batterie USB (USB-C)**. Le boîtier ne touche pas au 12 V de la voiture du vendeur : seulement les fils CAN (et la masse). Le fil de la broche 16 est isolé (gaine ou ruban), jamais laissé nu. L'alimentation par la broche 16 (avec fusible et TVS) est réservée à l'usage permanent, après l'achat.
 
-**Points d'attention :**
-- Le premier branchement réel risque d'être sur la voiture d'un vendeur : le banc avec une seule carte (§0) permet de tester le programme à la maison avant ; si possible, faire aussi un premier essai sur une Leaf connue.
-- Leaf ZE1 (2018+) : interrogation du BMS possible par la prise OBD contact mis ; écoute passive de l'EV-CAN impossible par la prise (il faudrait un câble de dérivation derrière le tableau de bord, seulement après l'achat).
+### 0.6 Banc à la maison avec une seule carte
+La 2e carte est émulée par la même carte (décision du 2026-12-14) :
+1. Relier les deux ports entre eux avec deux fils torsadés (H avec H, L avec L).
+2. Poser les **deux** cavaliers de 120 ohms (sur le banc seulement).
+3. Charger le programme « banc » : un port joue la **fausse Leaf** (répond aux questions 0x79B par des réponses 0x7BB inventées, envoie un faux courant 0x1DB), l'autre joue le **boîtier**.
+4. Le téléphone se connecte au boîtier comme dans la voiture : on teste tout le chemin sans voiture.
+
+Les trames de la fausse Leaf sont **inventées** (dépôt public). Complément sans fil : le mode « self-test » du contrôleur TWAI (il reçoit ses propres trames).
+
+**Avant d'aller chez un vendeur** : enlever les deux fils du banc, **retirer les deux cavaliers**, recharger le programme « essai », puis faire les vérifications du §0.7.
+
+### 0.7 Vérifications avant chaque essai (multimètre)
+1. Boîtier débranché : entre H et L de chaque port → **circuit ouvert** (cavaliers bien retirés).
+2. Voiture éteinte, câble OBD branché sans le boîtier : entre broches 6 et 14 → **environ 60 ohms** (le bus a déjà ses deux résistances). Même mesure entre 13 et 12 sur une AZE0.
+3. Couleurs des fils du câble OBD : vérifier chaque fil utile au multimètre (bip), ne pas se fier à une notice.
+4. La page du téléphone affiche « programme essai » (jamais « banc »).
+
+### 0.8 Chez le vendeur
+- **Demander la permission** de brancher un outil de lecture sur la prise de diagnostic. Le boîtier ne fait que lire.
+- Brancher voiture éteinte, puis mettre le contact. Débrancher voiture éteinte.
+- Déroulé détaillé de l'essai (arrêt, effort, rapport) : plan logiciel, §« Déroulé ».
+
+### 0.9 Points d'attention
+- Le premier branchement réel risque d'être sur la voiture d'un vendeur : bien tester sur le banc avant ; si possible, premier essai sur une Leaf connue.
 - Leaf 30 kWh (2016-2017) : vérifier la mise à jour BMS (bulletin Nissan **NTB18-039**) ; sans elle, le SOH, les Ah et les GIDs sont sous-estimés.
+- Consommation au repos de la carte non publiée : sans importance pour l'essai (batterie USB, débranché après), à mesurer avant tout usage permanent.
 
-## 0 bis. Liste d'achat (révisée le 2026-12-13)
+## 0 bis. Liste d'achat (révisée le 2026-12-14)
 
 Prix en dollars canadiens, approximatifs, avant taxes. « Vérifié » = prix vu sur le site du vendeur le 2026-12-13 ; « estimé » = le site n'a pas pu être lu, prix habituel du marché.
 
@@ -59,7 +82,7 @@ Prix en dollars canadiens, approximatifs, avant taxes. « Vérifié » = prix vu
 | # | Pièce (modèle exact) | Qté | Pourquoi | Prix approx. | Où au Canada |
 |---|---|---|---|---|---|
 | 1 | **Waveshare ESP32-S3-CAN-2CH-U** (SKU 35882, version antenne externe ; la version à antenne intégrée SKU 35815 était en rupture) | 1 | Le boîtier de l'essai : ESP32-S3, deux ports CAN isolés (CAR-CAN + EV-CAN), bornes à vis, boîtier | ~31 $ (vérifié : 21,99 $ US) | waveshare.com (livraison depuis la Chine, 1 à 3 semaines, frais de port calculés à la commande, taxes à payer à la livraison) |
-| 2 | *(Optionnel, retiré le 2026-12-14)* **Waveshare ESP32-S3-RS485-CAN** (SKU 32154) | 0 | Carte « fausse voiture » sur le banc. Pas nécessaire : la carte 2 bus l'émule (un port joue la fausse Leaf, l'autre le boîtier, voir « Banc avec une seule carte » au §0). À acheter seulement si on veut simuler un vrai échange avec le BMS | ~27 $ (vérifié : 18,99 $ US) | waveshare.com |
+| 2 | *(Optionnel, retiré le 2026-12-14)* **Waveshare ESP32-S3-RS485-CAN** (SKU 32154) | 0 | Carte « fausse voiture » sur le banc. Pas nécessaire : la carte 2 bus l'émule (un port joue la fausse Leaf, l'autre le boîtier, voir §0.6). À acheter seulement si on veut simuler un vrai échange avec le BMS | ~27 $ (vérifié : 18,99 $ US) | waveshare.com |
 | 3 | **Câble OBD-II (J1962) mâle 16 broches → fils nus, 16 fils**, environ 1 m (ex. XMSJSIY 1 m ou CERRXIAN 1,5 m) | 1 | Relie la prise OBD de la voiture aux bornes à vis | ~15-25 $ (estimé) | Amazon.ca |
 | 4 | **Batterie externe USB** (celle du téléphone suffit) + **câble USB-C** qui transporte les données | 1 + 1 | Alimente le boîtier pendant l'essai ; le câble sert aussi à programmer la carte depuis l'ordinateur | 0 $ si déjà chez toi, sinon ~25 $ + ~10 $ (estimé) | Canadian Tire, Best Buy, Amazon.ca |
 | 5 | **Multimètre avec pince à dénuder** (ex. Mastercraft trousse multimètre 5 fonctions, Canadian Tire n° 052-0064) | 1 | Contrôles avant chaque essai (120 ohms, 60 ohms, couleurs des fils) | ~25-35 $ (estimé), seulement si tu n'en as pas | Canadian Tire |
@@ -120,7 +143,7 @@ ESP32-S3 et découplage strict en deux couches :
 
 ## 3. Matériel (BOM) et sécurité
 
-> Ce tableau est le montage **sur mesure** de l'usage permanent (basse consommation). Pour l'essai routier, la carte Waveshare de la liste d'achat (§0 bis) le remplace.
+> Ce tableau est le montage **sur mesure** de l'usage permanent (basse consommation), seulement si la carte Waveshare consomme trop au repos. Pour l'essai routier, la carte Waveshare (§0.3) le remplace.
 
 | Composant | Référence | Notes |
 |---|---|---|
@@ -178,32 +201,35 @@ Points de variation : brochage ; écoute passive (Leaf, Tesla) ou requêtes acti
 
 ## 6. Phases
 
-- **Phase 0 — Prototype logiciel (ordinateur, chez soi)** : schéma canonique et interface `VehicleDriver` (premier driver `NissanLeafAZE0`) ; DBC Leaf et facteurs d'échelle ; librairie Python de décodage (passif + ISO-TP UDS) avec tests ; option : traces de référence avec un dongle STN.
-- **Phase 1 — Boîtier d'acquisition** : assemblage (voir §3) ; firmware C++ (ESP-IDF ou PlatformIO) en mode passif 500 kbps ; enregistrement horodaté sur microSD par trajet ; validation énergie sur banc (silence CAN, coupure < 12,0 V, < 1 mA sur 48 h). *Pour l'essai routier, la partie énergie et microSD est reportée (§0).*
-- **Phase 2 — Diagnostic cellulaire** : pile ISO-TP complète, UDS 0x21/0x22 lecture seule ; relevés de référence à courant quasi nul (|I| < 5 A) ; lecture des cellules en régime stable (> 60 A, ±10 % pendant 1,5 à 2 s) ; résistance interne par régression V(I). *Prioritaire pour l'essai routier.*
-- **Phase 3 — Time-Series à la maison** : synchronisation Wi-Fi au retour (NTP + envoi des logs), QuestDB/InfluxDB en Docker, tableaux de bord (SOH, énergie utile, résistance par cellule, recharges, 12 V).
-- **Phase 4 — Modèle d'autonomie hivernale** : courbe d'énergie utile réelle, trajets enrichis (vitesse, altitude, températures, HVAC), modèle physique Wh/km (objectif < 5 % d'erreur), marge à destination et vitesse conseillée.
-- **Phase 5 — Interface sur le téléphone (PWA)** : Wi-Fi / WebSocket (Web Bluetooth absent d'iOS Safari) ; écran de conduite à 4 indicateurs (énergie restante, consommation traction vs HVAC, écart des cellules, marge à destination) ; vue diagnostic à l'arrêt. *Une version réduite (résultats + rapport d'essai) est prioritaire pour l'essai routier.*
+Le détail des étapes logicielles (L0 à L6) et leurs critères de fin est dans [`LEAF_BOITIER_LOGICIEL_PLAN.md`](LEAF_BOITIER_LOGICIEL_PLAN.md). Côté matériel :
+
+- **M1 — Commande** : Waveshare ESP32-S3-CAN-2CH-U, câble OBD 16 fils, gaine (§0 bis). Livraison 1 à 3 semaines : le décodeur Python (L0) avance pendant ce temps.
+- **M2 — Réception** : lire le schéma Waveshare (quel port est le TWAI, point de masse côté CAN, cristal du XL2515), noter les réponses ici, étiqueter les ports.
+- **M3 — Câble OBD** : repérer au multimètre les fils des broches 5, 6, 12, 13, 14, 16 ; isoler tous les autres ; brancher 6/14 et 13/12 sur les bons ports.
+- **M4 — Banc** : deux fils entre les ports, cavaliers posés (§0.6). Sert aux étapes L1 à L4.
+- **M5 — Prêt pour l'essai** : fils du banc enlevés, cavaliers retirés, vérifications §0.7.
+- **Après l'achat** : usage permanent (§1 à §5), liste « plus tard » (§0 bis).
 
 ## 7. Risques et validation
 
 | Risque | Mitigation | Critère |
 |---|---|---|
-| Résistance 120 ohms en trop | Cavalier retiré (carte Waveshare) ou résistance dessoudée (montage sur mesure) | Circuit ouvert au multimètre ; ~60 ohms entre 6 et 14 côté voiture |
-| Décharge de la 12 V | Standby, buck Iq faible, SD coupée, veille sur silence CAN, coupure < 12,0 V | < 1 mA sur 48 h |
-| Perturbation du bus | Pas de bascule de mode, liste blanche UDS, passif en phase 1 | Zéro code défaut après 500 km |
-| Bruit de la mesure sous charge | Courant stable ±10 % sur 1,5-2 s, régression V(I) | < 10 % d'écart entre 2 trajets similaires |
-| Températures extrêmes | Carte Industrial, pas de Li-Po, flush avant coupure, PETG/ASA | Fichiers intègres après nuits sous -15 °C |
-| Erreurs ISO-TP | Timeout, numéros de séquence, somme des cellules vs tension pack | Somme cohérente à ±0,5 V |
+| Résistance 120 ohms en trop | Cavaliers retirés (carte Waveshare) ; contrôle §0.7 | Circuit ouvert au multimètre ; ~60 ohms entre 6 et 14 côté voiture |
+| Programme « banc » chargé dans la voiture (la fausse Leaf émettrait sur le vrai bus) | Deux programmes séparés ; la fausse Leaf se tait dès qu'elle entend une trame qu'elle n'a pas prévue ; bandeau « BANC » sur le téléphone | Contrôle §0.7 point 4 |
+| Perturbation du bus du vendeur | EV-CAN en écoute seule (matériel) ; CAR-CAN : liste blanche des seules trames de lecture, une question à la fois | Zéro code défaut au tableau de bord après l'essai |
+| Décharge de la 12 V | Essai : aucune (batterie USB). Permanent : Standby, buck Iq faible, veille sur silence CAN, coupure < 12,0 V | Permanent : < 1 mA sur 48 h |
+| Bruit de la mesure sous charge | Courant stable ±10 % sur 1,5-2 s, régression V(I) | < 10 % d'écart entre 2 accélérations |
+| Erreurs ISO-TP | Délai d'attente, numéros de séquence, somme des cellules vs tension pack | Somme cohérente à ±0,5 V |
+| Températures extrêmes (permanent) | Carte Industrial, pas de Li-Po, PETG/ASA | Fichiers intègres après nuits sous -15 °C |
 
 ## 8. Démarrage
 
-- [ ] Choisir l'emplacement du code (dossier dans ce dépôt ou dépôt séparé ; le plan d'origine prévoyait `/firmware`, `/decoder-python`, `/drivers`, `/backend-timeseries`, `/pwa-dashboard`, `/docs-dbc`).
-- [ ] Récupérer les DBC Leaf (EV-CAN, CAR-CAN) et documenter les facteurs d'échelle.
-- [ ] Figer le schéma canonique.
-- [ ] Commander le kit « essai routier » (liste d'achat §0 bis) : Waveshare ESP32-S3-CAN-2CH-U seule, validée le 2026-12-14.
-- [ ] Banc avec une seule carte : CAN_1 relié à CAN_2, cavaliers posés, un port en fausse Leaf ; pour la voiture, fils du banc enlevés et cavaliers retirés ; schéma de câblage OBD → bornes.
-- [ ] Premiers tests Python du décodeur (passif + ISO-TP).
+- [x] Choisir le matériel : Waveshare ESP32-S3-CAN-2CH seule (2026-12-14).
+- [ ] Choisir l'emplacement du code du boîtier (recommandation dans le plan logiciel : dépôt séparé).
+- [ ] Commander le kit « essai routier » (§0 bis).
+- [ ] Décodeur Python et vecteurs de test (L0) pendant la livraison.
+- [ ] Réception : schéma, ports, masse (M2) ; câble OBD (M3) ; banc (M4).
 
 ## Liens
+- Plan logiciel : [`LEAF_BOITIER_LOGICIEL_PLAN.md`](LEAF_BOITIER_LOGICIEL_PLAN.md).
 - Recherche d'annonces : [`LEAF_HUNTER_PLAN.md`](LEAF_HUNTER_PLAN.md) ; suivi : `../TODO.md`, section Leaf Hunter.
