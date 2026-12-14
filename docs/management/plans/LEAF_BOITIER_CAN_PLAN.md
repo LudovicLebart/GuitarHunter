@@ -25,7 +25,7 @@ On branche le boîtier sur la prise de diagnostic (OBD-II) pendant l'essai routi
 
 **Simplifications retenues pour l'essai (révision du 2026-12-13) :**
 - **Carte toute faite au lieu d'un montage de modules.** La carte Waveshare a déjà l'ESP32-S3, deux ports CAN isolés avec protection TVS, des bornes à vis, une horloge (RTC PCF85063) et un boîtier. Plus de transceiver, de MCP2518FD ni de convertisseur à câbler.
-- **Résistance de 120 ohms : rien à dessouder.** Sur cette carte, elle est **débranchée par défaut** (cavalier non posé). Dans la voiture : cavaliers **retirés**. Sur le banc à la maison : cavaliers **posés** sur les deux cartes. Contrôle au multimètre avant chaque essai (voir « Vérifications »).
+- **Résistance de 120 ohms : rien à dessouder.** Sur cette carte, elle est **débranchée par défaut** (cavalier non posé). Dans la voiture : cavaliers **retirés**. Seulement si on ajoute un jour la 2e carte de banc : cavaliers **posés** sur les deux cartes, sur le banc uniquement. Contrôle au multimètre avant chaque essai (voir « Vérifications »).
 - **Alimentation par batterie USB (USB-C), pas par la voiture.** Pendant l'essai, le boîtier ne touche pas au 12 V du vendeur : seulement les fils CAN. Plus besoin de fusible, de TVS d'alimentation ni de protection inversion pour l'essai. Le fil de la broche 16 (+12 V) du câble OBD est **isolé** (gaine ou ruban), jamais laissé nu. L'alimentation par la broche 16 (avec fusible) est reportée à l'usage permanent.
 - **Pas de microSD pour l'essai.** Le rapport est enregistré sur le téléphone.
 - **Tension de la 12 V** : lue par le CAN (pas de pont diviseur).
@@ -44,7 +44,7 @@ On branche le boîtier sur la prise de diagnostic (OBD-II) pendant l'essai routi
 **Reporté après l'achat** : deep sleep < 1 mA (la consommation au repos de la carte Waveshare n'est pas publiée : à mesurer, un montage sur mesure sera peut-être nécessaire, §3), alimentation par la broche 16 avec fusible et TVS, microSD, GPS, synchronisation Wi-Fi à la maison et base Time-Series, modèle d'autonomie hivernale.
 
 **Points d'attention :**
-- Le premier branchement réel risque d'être sur la voiture d'un vendeur : le banc à deux cartes (§0 bis) permet de tout tester à la maison avant ; si possible, faire aussi un premier essai sur une Leaf connue.
+- Le premier branchement réel risque d'être sur la voiture d'un vendeur : le mode « self-test » de l'ESP32-S3 et le décodeur Python permettent de tester le programme à la maison avant ; si possible, faire aussi un premier essai sur une Leaf connue.
 - Leaf ZE1 (2018+) : interrogation du BMS possible par la prise OBD contact mis ; écoute passive de l'EV-CAN impossible par la prise (il faudrait un câble de dérivation derrière le tableau de bord, seulement après l'achat).
 - Leaf 30 kWh (2016-2017) : vérifier la mise à jour BMS (bulletin Nissan **NTB18-039**) ; sans elle, le SOH, les Ah et les GIDs sont sous-estimés.
 
@@ -57,14 +57,24 @@ Prix en dollars canadiens, approximatifs, avant taxes. « Vérifié » = prix vu
 | # | Pièce (modèle exact) | Qté | Pourquoi | Prix approx. | Où au Canada |
 |---|---|---|---|---|---|
 | 1 | **Waveshare ESP32-S3-CAN-2CH-U** (SKU 35882, version antenne externe ; la version à antenne intégrée SKU 35815 était en rupture) | 1 | Le boîtier de l'essai : ESP32-S3, deux ports CAN isolés (CAR-CAN + EV-CAN), bornes à vis, boîtier | ~31 $ (vérifié : 21,99 $ US) | waveshare.com (livraison depuis la Chine, 1 à 3 semaines, frais de port calculés à la commande, taxes à payer à la livraison) |
-| 2 | **Waveshare ESP32-S3-RS485-CAN** (SKU 32154) | 1 | Carte « fausse voiture » sur le banc : elle joue le rôle du BMS pour tester le programme à la maison, sans voiture. Sert aussi de rechange | ~27 $ (vérifié : 18,99 $ US) | waveshare.com, dans la même commande (aussi vendue sur Amazon.ca, prix non vérifié) |
+| 2 | *(Optionnel, retiré le 2026-12-14)* **Waveshare ESP32-S3-RS485-CAN** (SKU 32154) | 0 | Carte « fausse voiture » sur le banc. Pas nécessaire : l'ESP32-S3 sait se tester seul (mode « self-test » du contrôleur CAN, il reçoit ses propres trames) et le décodeur Python se teste sur l'ordinateur. À acheter seulement si on veut simuler un vrai échange avec le BMS | ~27 $ (vérifié : 18,99 $ US) | waveshare.com |
 | 3 | **Câble OBD-II (J1962) mâle 16 broches → fils nus, 16 fils**, environ 1 m (ex. XMSJSIY 1 m ou CERRXIAN 1,5 m) | 1 | Relie la prise OBD de la voiture aux bornes à vis | ~15-25 $ (estimé) | Amazon.ca |
 | 4 | **Batterie externe USB** (celle du téléphone suffit) + **câble USB-C** qui transporte les données | 1 + 1 | Alimente le boîtier pendant l'essai ; le câble sert aussi à programmer la carte depuis l'ordinateur | 0 $ si déjà chez toi, sinon ~25 $ + ~10 $ (estimé) | Canadian Tire, Best Buy, Amazon.ca |
 | 5 | **Multimètre avec pince à dénuder** (ex. Mastercraft trousse multimètre 5 fonctions, Canadian Tire n° 052-0064) | 1 | Contrôles avant chaque essai (120 ohms, 60 ohms, couleurs des fils) | ~25-35 $ (estimé), seulement si tu n'en as pas | Canadian Tire |
 | 6 | **Gaine thermorétractable (assortiment) ou ruban électrique** | 1 | Isoler les fils inutilisés du câble OBD, surtout la broche 16 (+12 V) | ~8-12 $ (estimé) | Canadian Tire |
-| 7 | **Bout de câble Ethernet** (récupération) | 1 | Ses paires torsadées relient les deux cartes sur le banc | 0 $ | Récupération |
 
-**Total « maintenant » : environ 120 à 160 $**, selon ce que tu as déjà (frais de port Waveshare en plus).
+**Total « maintenant » : environ 60 $** (carte + câble + gaine), plus les frais de port Waveshare, plus le multimètre si tu n'en as pas.
+
+### Variante en pièces détachées (comparée le 2026-12-14, non retenue)
+
+| Pièce | Prix approx. | Où |
+|---|---|---|
+| Espressif **ESP32-S3-DevKitC-1U-N8R8** | ~24 $ (vérifié) | Digi-Key Canada |
+| Waveshare **SN65HVD230 CAN Board** (1 seul bus) | ~7 $ (vérifié) | RobotShop Canada |
+| Fils Dupont, plaque d'essai, petit boîtier | ~10-15 $ (estimé) | Amazon.ca |
+| (Clones ESP32-S3 + SN65HVD230 en Chine) | ~15 $ les deux (estimé), 2 à 4 semaines | AliExpress |
+
+Comparaison : la variante en pièces coûte **à peu près le même prix** au Canada (~40 $ contre ~31 $), un peu moins en Chine (~15 $). Mais elle demande de **souder** des broches, de **couper la résistance de 120 ohms** soudée sur le module, n'a **qu'un seul bus CAN**, aucune protection ni isolation, et pas de boîtier. La carte Waveshare 2 bus reste le meilleur choix pour brancher sur la voiture d'un vendeur.
 
 ### Plus tard (après l'achat de la Leaf)
 
@@ -78,7 +88,7 @@ Prix en dollars canadiens, approximatifs, avant taxes. « Vérifié » = prix vu
 | **Câble de dérivation CAN pour ZE1** (seulement si tu achètes une 2018+) | Écoute passive de l'EV-CAN derrière le tableau de bord | à voir | openenergymonitor (fabricant OVMS) |
 | Composants du montage basse consommation (§3 : buck faible Iq, transceivers à Standby) | Seulement si la carte Waveshare consomme trop au repos pour rester branchée | ~30-50 $ (estimé) | Digi-Key Canada |
 
-Retirés de la liste par rapport au plan d'origine : MCP2518FD et seconds transceivers (déjà sur la carte), RTC DS3231 (déjà sur la carte), convertisseur 12 V → 5 V (la carte accepte 7 à 36 V), dongle STN (refusé : le banc à deux cartes le remplace).
+Retirés de la liste par rapport au plan d'origine : MCP2518FD et seconds transceivers (déjà sur la carte), RTC DS3231 (déjà sur la carte), convertisseur 12 V → 5 V (la carte accepte 7 à 36 V), dongle STN (refusé), 2e carte de banc (optionnelle).
 
 ## 1. Vision (usage permanent, après l'achat)
 
@@ -190,7 +200,7 @@ Points de variation : brochage ; écoute passive (Leaf, Tesla) ou requêtes acti
 - [ ] Récupérer les DBC Leaf (EV-CAN, CAR-CAN) et documenter les facteurs d'échelle.
 - [ ] Figer le schéma canonique.
 - [ ] Commander le kit « essai routier » (liste d'achat §0 bis).
-- [ ] Banc à deux cartes : cavaliers 120 ohms posés sur le banc, retirés pour la voiture ; schéma de câblage OBD → bornes.
+- [ ] Banc : test du programme en mode « self-test » ; cavaliers 120 ohms retirés pour la voiture ; schéma de câblage OBD → bornes.
 - [ ] Premiers tests Python du décodeur (passif + ISO-TP).
 
 ## Liens
