@@ -230,6 +230,26 @@ Le détail des étapes logicielles (L0 à L6) et leurs critères de fin est dans
 - [ ] Décodeur Python et vecteurs de test (L0) pendant la livraison.
 - [ ] Réception : schéma, ports, masse (M2) ; câble OBD (M3) ; banc (M4).
 
+## 9. Comparaison avec les autres solutions (vérifiée le 2026-12-14)
+
+Ce que chaque solution mesure **pour un essai avant achat**. « Vérifié » = vu sur le site le 2026-12-14 ; « estimé » = prix habituel, non lu en ligne.
+
+| Solution | Ce qu'elle mesure | Cellules sous effort | Lien avec Leaf Hunter | Coût approx. |
+|---|---|---|---|---|
+| **Ton boîtier** | SOH, Ah, Hx, GIDs, 96 cellules, écart, 4 températures, 12 V | **Oui** : chaque cellule, résistance calculée, 3 captures à courant stable, cellule faible signalée | **Oui** : rapport attaché à l'annonce, score et drapeaux mis à jour | ~60 $ + le temps de développement (plusieurs semaines) |
+| **LeafSpy Pro** + dongle Bluetooth | SOH, Ah, Hx, GIDs, 96 cellules, températures, compteurs de charges rapides | On peut regarder les cellules en roulant, **sans analyse automatique** | Non (capture d'écran à la main) | 24,99 $ sur l'App Store Canada (vérifié) + dongle ~35-50 $ (estimé) |
+| **Leaf Pro** (Android, GK Micro, mise à jour d'octobre 2026) + dongle ELM327 | SOH, Ah, Hx/GIDs, 96 cellules, équilibre | **Oui** : « Full Assessment » pendant un court essai (selon le vendeur de l'appli, non vérifié de façon indépendante) | Non (export CSV) | Achat unique (prix non affiché) + dongle ~35-50 $ (estimé) |
+| **Rapport NAPA AUTOPRO (NexDrive, avec VoltScore)** | SOH, capacité utile, autonomie estimée, équilibre des cellules, écarts de température | Non (au garage, voiture à l'arrêt) | Non (rapport papier ou PDF) | 59,99 $ par voiture (vérifié, annonce du 2 décembre 2026) ; certains garages au Québec ; Leaf non citée nommément |
+| **Aviloo Flash Test** | Test de 3 min à l'arrêt, SOH comparé à sa base, anomalies du BMS ; reconnu par Nissan en Europe (novembre 2026) | Non | Non | Prix non publié ; Canada non mentionné |
+| **Concessionnaire Nissan** (rapport batterie) | SOH et état du BMS avec l'outil Nissan | Non | Non | Prix à demander (non vérifié) |
+| **Barres de capacité du tableau de bord** | 12 barres, très grossier (8 barres ou moins = moins de 70 %) | Non | Non | Gratuit |
+| **Inspection générale en garage** | Freins, suspension, pneus, carrosserie ; pas le détail de la batterie | Non | Non | ~100-200 $ (estimé) ; **complément utile** au boîtier, pas un concurrent |
+
+« Dr. Leaf » : aucune appli de ce nom trouvée en décembre 2026 ; la plus proche est **Leaf Pro**.
+
+**Ce que le boîtier apporte de plus** : le rapport va tout seul dans Leaf Hunter (score, drapeaux, argument de négociation si le SOH annoncé est faux) ; une méthode sous effort contrôlée (courant stable, médiane de 3 captures) ; les données brutes restent à toi ; il ne dépend d'aucune appli ni d'aucun dongle ; après l'achat, il devient la télémétrie permanente (§1).
+**Ce qu'il ne fait pas mieux** : la lecture à l'arrêt (SOH, cellules) est la même que LeafSpy ou Leaf Pro ; Leaf Pro fait déjà une mesure sous effort ; il demande plusieurs semaines de travail avant le premier essai.
+
 ## Liens
 - Plan logiciel : [`LEAF_BOITIER_LOGICIEL_PLAN.md`](LEAF_BOITIER_LOGICIEL_PLAN.md).
 - Recherche d'annonces : [`LEAF_HUNTER_PLAN.md`](LEAF_HUNTER_PLAN.md) ; suivi : `../TODO.md`, section Leaf Hunter.
