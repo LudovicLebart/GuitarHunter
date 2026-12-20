@@ -22,6 +22,7 @@ from .parser import ListingParser
 from .catchup import CatchUpTracker
 from .scroll import ScrollProgress
 from .zone import card_verdict, may_try_gps_fallback
+from backend.scrape_health import is_near_target
 from backend.sold_markers import find_sold_marker, is_block_page_url, is_deleted_item_login_redirect
 
 class FacebookScraper:
@@ -374,7 +375,8 @@ class FacebookScraper:
         return False
 
     def _scan_result(self, deals=None, anti_bot_blocked=False, rejected_out_of_list=0, total_cards_seen=0,
-                      dropped_no_location=0, dropped_no_price=0, error=None, skipped_known=0, stopped_caught_up=False):
+                      dropped_no_location=0, dropped_no_price=0, error=None, skipped_known=0, stopped_caught_up=False,
+                      rejected_near_target=0):
         """Forme standard retournée par scan_marketplace() à chaque point de sortie,
         pour permettre à run_scan() de comptabiliser les échecs (pas seulement les deals trouvés).
         `error` : message de l'exception interceptée par scan_marketplace() (qui ne la propage pas),
@@ -384,6 +386,9 @@ class FacebookScraper:
             "deals": deals or [],
             "anti_bot_blocked": anti_bot_blocked,
             "rejected_out_of_list": rejected_out_of_list,
+            # Parmi les cartes hors liste, celles proches de la ville cherchée (même région / GPS) :
+            # elles prouvent que l'ID est le bon (voir scrape_health.classify_facebook).
+            "rejected_near_target": rejected_near_target,
             "total_cards_seen": total_cards_seen,
             "dropped_no_location": dropped_no_location,
             "dropped_no_price": dropped_no_price,
@@ -432,6 +437,11 @@ class FacebookScraper:
         page = self.context.new_page()
         found_deals = [] # Liste pour stocker les annonces trouvées
         rejected_out_of_list = 0
+        rejected_near_target = 0
+        # Région affichée de la ville cherchée (ex. « IDF ») et ses coordonnées, fournies par bot.py :
+        # servent seulement au suivi de santé (une page de banlieue n'est pas un mauvais ID).
+        target_region = scan_config.get('target_region')
+        target_coords = scan_config.get('target_coords')
         listings_count = 0
         dropped_no_location = 0
         dropped_no_price = 0
@@ -536,7 +546,7 @@ class FacebookScraper:
 
                 if stop_event and stop_event.is_set():
                     self.logger.info("🛑 Scan annulé pendant le traitement des annonces (STOP_BOT).")
-                    return self._scan_result(found_deals, rejected_out_of_list=rejected_out_of_list, total_cards_seen=listings_count,
+                    return self._scan_result(found_deals, rejected_out_of_list=rejected_out_of_list, rejected_near_target=rejected_near_target, total_cards_seen=listings_count,
                                               dropped_no_location=dropped_no_location, dropped_no_price=dropped_no_price)
                 
                 href = link.get_attribute("href")
@@ -570,6 +580,8 @@ class FacebookScraper:
                 if gps_on and (self._zone_sig, fb_id) in self._gps_rejected:
                     self.logger.info(f"   ⏩ Ignoré (GPS déjà jugé hors zone): {spec_loc} — id={fb_id}")
                     rejected_out_of_list += 1
+                    if is_near_target(spec_loc, target_region):
+                        rejected_near_target += 1
                     continue
                 name_ok = self.is_city_allowed(spec_loc)
                 gps_candidate = False
@@ -579,6 +591,8 @@ class FacebookScraper:
                     else:
                         self.logger.info(f"   ⏩ Ignoré (ville non autorisée): {spec_loc} — id={fb_id}")
                         rejected_out_of_list += 1
+                        if is_near_target(spec_loc, target_region):
+                            rejected_near_target += 1
                         continue
                 # --- END OF NEW LOGIC ---
 
@@ -643,6 +657,8 @@ class FacebookScraper:
                             self._gps_rejected.add((self._zone_sig, fb_id))
                         self.logger.info(f"   ⏩ Ignoré (GPS hors des villes listées): {spec_loc} — id={fb_id}")
                         rejected_out_of_list += 1
+                        if is_near_target(spec_loc, target_region, coords, target_coords):
+                            rejected_near_target += 1
                         continue
                     zone_city = detail
                     if gps_candidate:
@@ -682,7 +698,7 @@ class FacebookScraper:
         finally:
             page.close()
         self.logger.info(f"   👀 {listings_count} carte(s) chargée(s), {skipped_known} déjà connue(s).")
-        return self._scan_result(found_deals, rejected_out_of_list=rejected_out_of_list, total_cards_seen=listings_count,
+        return self._scan_result(found_deals, rejected_out_of_list=rejected_out_of_list, rejected_near_target=rejected_near_target, total_cards_seen=listings_count,
                                   dropped_no_location=dropped_no_location, dropped_no_price=dropped_no_price, error=scan_error,
                                   skipped_known=skipped_known, stopped_caught_up=stopped_caught_up)
 

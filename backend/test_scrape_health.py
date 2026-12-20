@@ -29,6 +29,19 @@ class TestClassifyFacebook(unittest.TestCase):
         self.assertEqual(sh.classify_facebook(fb(27, 26))[0], sh.OK)
         self.assertEqual(sh.classify_facebook(fb(82, 80))[0], sh.OK)
 
+    def test_suburb_only_page_with_target_region_is_ok(self):
+        # Paris (alertes du 17 au 20 déc. 2026) : certains scans ne montrent que la banlieue
+        # (« Saint-Denis, IDF »…), aucune carte « Paris ». Des cartes de la région cherchée prouvent l'ID.
+        scan = fb(24, 24)
+        scan["rejected_near_target"] = 20
+        self.assertEqual(sh.classify_facebook(scan)[0], sh.OK)
+
+    def test_far_homonym_without_near_cards_is_still_geo_mismatch(self):
+        # Homonyme lointain (Paris, ON pour Paris, IDF) : aucune carte de la région cherchée.
+        scan = fb(24, 24)
+        scan["rejected_near_target"] = 0
+        self.assertEqual(sh.classify_facebook(scan)[0], sh.GEO_MISMATCH)
+
     def test_few_cards_all_out_of_list_is_not_geo_mismatch(self):
         # Sous le plancher de 5 cartes, on ne conclut pas (une toute petite ville).
         self.assertEqual(sh.classify_facebook(fb(3, 3))[0], sh.OK)
@@ -90,6 +103,34 @@ class TestShouldAlert(unittest.TestCase):
 
     def test_healthy_history_no_alert(self):
         self.assertFalse(sh.should_alert([sh.OK] * 10)[0])
+
+
+class TestIsNearTarget(unittest.TestCase):
+    def test_same_region_code(self):
+        self.assertTrue(sh.is_near_target("Saint-Denis, IDF", "IDF"))
+        self.assertTrue(sh.is_near_target("Versailles, IDF", "idf"))
+
+    def test_full_region_name_matches_code(self):
+        self.assertTrue(sh.is_near_target("Boulogne-Billancourt, Île-de-France", "IDF"))
+        self.assertTrue(sh.is_near_target("Saint-Denis, IDF", "Île-de-France"))
+
+    def test_other_region_is_not_near(self):
+        self.assertFalse(sh.is_near_target("Brantford, ON", "IDF"))
+        self.assertFalse(sh.is_near_target("Riom, ARA", "IDF"))
+
+    def test_unknown_target_region_does_not_conclude(self):
+        self.assertFalse(sh.is_near_target("Saint-Denis, IDF", ""))
+        self.assertFalse(sh.is_near_target("Saint-Denis, IDF", None))
+        self.assertFalse(sh.is_near_target("Saint-Denis", "IDF"))
+
+    def test_gps_within_radius(self):
+        paris = (48.8566, 2.3522)
+        self.assertTrue(sh.is_near_target("Lieu inconnu", None, {"lat": 48.9362, "lng": 2.3574}, paris))  # Saint-Denis
+        self.assertFalse(sh.is_near_target("Lieu inconnu", None, {"lat": 43.1939, "lng": -80.3845}, paris))  # Paris, ON
+
+    def test_bad_coordinates_do_not_count_as_near(self):
+        self.assertFalse(sh.is_near_target("x", None, {"lat": None, "lng": 2.3}, (48.85, 2.35)))
+        self.assertFalse(sh.is_near_target("x", None, {"lat": "abc", "lng": 2.3}, (48.85, 2.35)))
 
 
 class TestRepairHint(unittest.TestCase):

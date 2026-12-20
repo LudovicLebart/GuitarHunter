@@ -18,7 +18,7 @@ from config import (
 from urllib.parse import urlparse
 from backend.url_guard import is_listing_url
 from backend.analyzer import DealAnalyzer
-from backend.cities import normalize_city_key, format_city_label, pick_best_label
+from backend.cities import normalize_city_key, format_city_label, pick_best_label, extract_region
 from backend.sold_markers import find_sold_marker
 from backend.scraping import FacebookScraper, ListingParser
 from backend.scraping.city_finder import CityFinder
@@ -803,6 +803,9 @@ class GuitarHunterBot:
             ]
             if fb_zone_points:
                 fb_zone_labels = self._build_city_display_names(cities_to_scan)
+        # Région affichée de chaque ville (« Paris, IDF » -> « idf »), reprise des annonces déjà vues : le
+        # suivi de santé ne conclut pas à un mauvais ID quand le fil ne montre que la banlieue (2026-12-20).
+        fb_city_labels = fb_zone_labels or self._build_city_display_names(cities_to_scan)
 
         for cluster in shuffled_clusters:
             if self._is_stop_requested():
@@ -824,6 +827,8 @@ class GuitarHunterBot:
 
             city_specific_config = scan_config.copy()
             city_specific_config['location'] = city_norm_name
+            city_specific_config['target_region'] = extract_region(fb_city_labels.get(city_norm_name) or "")
+            city_specific_config['target_coords'] = (city_lat, city_lon)
             if len(cluster.members) > 1:
                 covered_names = ', '.join(m.get('name', '?') for m in cluster.members if m is not city_data)
                 self.logger.info(f"--- Scan de l'ancrage : {city_name} ({city_id}) — couvre aussi : {covered_names} ---")

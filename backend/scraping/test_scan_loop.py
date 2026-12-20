@@ -140,5 +140,32 @@ class TestScanLoop(unittest.TestCase):
         self.assertEqual(sorted(d["id"] for d in result["deals"]), ["1", "2", "3", "4", "5", "6"])
 
 
+class TestNearTargetCount(unittest.TestCase):
+    """Cartes hors liste mais de la région de la ville cherchée (Paris : page de banlieue, 2026-12-20)."""
+
+    def scan(self, locations, target_region):
+        page = FakePage([list(range(1, len(locations) + 1))])
+        scraper = make_scraper(0)
+        scraper.is_city_allowed = lambda loc: False   # aucune carte « Paris » : tout est hors liste
+        pages = iter([page])
+        scraper.context = mock.Mock(new_page=lambda: next(pages, FakePage([[]])))
+        card = lambda link, location, logger=None: {"title": f"t{link.fb_id}", "price": 100, "imageUrl": "",
+                                                    "location": locations[int(link.fb_id) - 1]}
+        scan_config = {"search_query": "guitar", "location": "montreal", "min_price": 0, "max_price": 500,
+                       "max_ads": 50, "target_region": target_region}
+        with mock.patch.object(core.ListingParser, "parse_listing_card", side_effect=card), \
+             mock.patch.object(core.time, "sleep"):
+            return scraper.scan_marketplace(scan_config, lambda *a: False)
+
+    def test_suburb_cards_counted_as_near_target(self):
+        result = self.scan(["Saint-Denis, IDF", "Versailles, IDF", "Brantford, ON"], "idf")
+        self.assertEqual(result["rejected_out_of_list"], 3)
+        self.assertEqual(result["rejected_near_target"], 2)
+
+    def test_unknown_target_region_counts_nothing(self):
+        result = self.scan(["Saint-Denis, IDF", "Versailles, IDF"], "")
+        self.assertEqual(result["rejected_near_target"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

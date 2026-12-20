@@ -9,6 +9,8 @@ voit des cartes mais n'en garde aucune est `ok` (une petite ville peut n'avoir a
 guitare). Cas d'école qui a motivé ce module : l'ID Facebook de Bromont pointait sur Bromont-Lamothe
 (France) — 82 cartes vues, 100 % hors liste, 0 gardée, sans la moindre alerte (journal 2026-10).
 """
+import math
+import unicodedata
 from collections import Counter
 
 OK = "ok"
@@ -23,6 +25,10 @@ FAILURE_OUTCOMES = (NO_CARDS, GEO_MISMATCH, BLOCKED, DETAIL_DEGRADED, ERROR)
 # Seuils de classification (un petit nombre de cartes suffit : on mesure une PROPORTION).
 GEO_MIN_CARDS = 5
 GEO_OUT_OF_LIST_RATIO = 0.9
+# Carte « hors liste » mais proche de la ville cherchée (même région affichée, ou GPS à moins de
+# NEAR_TARGET_KM) : preuve que l'ID vise la bonne zone (2026-12-20, alertes Paris à tort quand le fil
+# ne montre que la banlieue : « Saint-Denis, IDF », « Versailles, IDF »…).
+NEAR_TARGET_KM = 80.0
 DETAIL_MIN_DEALS = 3
 DETAIL_NO_PHOTO_RATIO = 0.5
 
@@ -61,7 +67,10 @@ def classify_facebook(scan_result, exception=None):
     # Une carte de la ville cherchée prouve que l'ID est le bon : un compte à une seule ville (Paris)
     # a naturellement ~90 % de cartes de banlieue « hors liste » sans que le scraper soit cassé.
     in_list = cards - out_of_list - no_location
-    if cards >= GEO_MIN_CARDS and in_list <= 0 and out_of_list / cards >= GEO_OUT_OF_LIST_RATIO:
+    # Toute une page de banlieue (Paris, 2026-12) : aucune carte « Paris », mais des cartes de la même
+    # région que la ville cherchée. Un homonyme lointain (Paris, ON) n'en a aucune.
+    near_target = scan_result.get("rejected_near_target", 0) or 0
+    if cards >= GEO_MIN_CARDS and in_list <= 0 and near_target <= 0 and out_of_list / cards >= GEO_OUT_OF_LIST_RATIO:
         return GEO_MISMATCH, f"{out_of_list}/{cards} cartes hors liste de villes"
     deals = scan_result.get("deals") or []
     if len(deals) >= DETAIL_MIN_DEALS:
@@ -69,6 +78,48 @@ def classify_facebook(scan_result, exception=None):
         if no_photo / len(deals) >= DETAIL_NO_PHOTO_RATIO:
             return DETAIL_DEGRADED, f"{no_photo}/{len(deals)} fiches sans photo"
     return OK, ""
+
+
+def region_code(label):
+    """Région d'un lieu de carte, normalisée pour comparaison : « Saint-Denis, IDF » -> « idf »,
+    « Paris, Île-de-France » -> « ile de france »… `""` si absente."""
+    if not label or "," not in str(label):
+        return ""
+    region = str(label).split(",", 1)[1].strip().lower().replace("-", " ")
+    return unicodedata.normalize("NFD", region).encode("ascii", "ignore").decode("ascii")
+
+
+def _distance_km(lat1, lon1, lat2, lon2):
+    """Haversine, recopiée ici pour garder ce module sans dépendance (importer `backend.scraping`
+    chargerait Playwright et créerait un import circulaire avec `scraping/core.py`)."""
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
+    return 6371.0 * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+
+
+# Noms complets de région écrits par d'autres sources, ramenés au code affiché par Facebook.
+_REGION_CODES = {"ile de france": "idf", "quebec": "qc", "ontario": "on"}
+
+
+def _canonical_region(code):
+    return _REGION_CODES.get(code, code)
+
+
+def is_near_target(card_location, target_region, card_coords=None, target_coords=None, radius_km=NEAR_TARGET_KM):
+    """`True` si une carte écartée (hors liste de villes) est pourtant proche de la ville cherchée :
+    même région affichée que celle de la ville cherchée (`target_region`, ex. « IDF »), ou coordonnées
+    GPS (fiche détail) à moins de `radius_km`. Sans région connue ni GPS, on ne conclut pas (`False`)."""
+    if card_coords and target_coords:
+        try:
+            points = [float(target_coords[0]), float(target_coords[1]), float(card_coords["lat"]), float(card_coords["lng"])]
+        except (KeyError, TypeError, IndexError, ValueError):
+            points = None
+        if points and _distance_km(*points) <= radius_km:
+            return True
+    wanted = _canonical_region(region_code(f", {target_region}") if target_region else "")
+    if not wanted:
+        return False
+    return _canonical_region(region_code(card_location)) == wanted
 
 
 def classify_kijiji(last_scan, exception=None):
