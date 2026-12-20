@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEAL_CONTEXT_HEADER, historyHasDealContext } from './dealContext.js';
+import { DEAL_CONTEXT_HEADER, historyHasDealContext, buildUnseenPhotosNote } from './dealContext.js';
 
 test('un historique vide n\'a pas le contexte de l\'annonce', () => {
     assert.equal(historyHasDealContext([]), false);
@@ -26,8 +26,6 @@ test('une conversation dont le premier tour est parti sans contexte le réclame 
 test('le texte du modèle qui cite le contexte ne compte pas', () => {
     assert.equal(historyHasDealContext([{ role: 'model', parts: [{ text: DEAL_CONTEXT_HEADER }] }]), false);
 });
-
-import { buildUnseenPhotosNote } from './dealContext.js';
 
 const idx = (entries) => ({ refToLocation: new Map(entries) });
 
@@ -57,4 +55,28 @@ test('rien à signaler quand tout a été vu ou envoyé en direct', () => {
     const photoRefIndex = idx([['d-aaaaaa', { kind: 'deal' }]]);
     assert.equal(buildUnseenPhotosNote(photoRefIndex, [], [], ['d-aaaaaa']), null);
     assert.equal(buildUnseenPhotosNote(null, [], []), null);
+});
+
+test('ancien placeholder sans ref : les photos d\'origine ne sont pas signalées, seule la nouvelle l\'est', () => {
+    const photoRefIndex = idx([['d-a', { kind: 'deal' }], ['d-b', { kind: 'deal' }], ['d-c', { kind: 'deal' }]]);
+    const history = [
+        { role: 'user', parts: [{ text: "[Photo 2/2 de l'annonce d'origine — non dupliquée ici. Déjà disponible dans la galerie de l'annonce.]" }] },
+        { role: 'model', parts: [{ text: 'ok' }] },
+    ];
+    const note = buildUnseenPhotosNote(photoRefIndex, [], history);
+    assert.match(note, /d-c/);
+    assert.doesNotMatch(note, /d-a|d-b/);
+});
+
+test('la liste est plafonnée aux plus récentes', () => {
+    const entries = Array.from({ length: 12 }, (_, i) => [`d-${String(i).padStart(2, '0')}`, { kind: 'deal' }]);
+    const note = buildUnseenPhotosNote(idx(entries), [], []);
+    assert.match(note, /d-11/);
+    assert.doesNotMatch(note, /d-00/);
+    assert.match(note, /\+4 autres/);
+});
+
+test('le texte persisté ne suppose pas que l\'outil de rappel existe', () => {
+    const note = buildUnseenPhotosNote(idx([['d-a', { kind: 'deal' }]]), [], []);
+    assert.match(note, /que l'outil request_photo_review t'est disponible/);
 });
