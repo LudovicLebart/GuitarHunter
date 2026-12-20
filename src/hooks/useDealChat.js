@@ -14,7 +14,7 @@ import { base64ToBlob, uploadChatPhotoToDealStorage } from '../services/storageS
 import { buildFichesContextText, fichesSharedInMessages } from '../utils/fiches';
 import { createFichesLookup } from '../utils/fichesLookup';
 import { isClaudeModel, estimateCostUsd } from '../utils/claudeChat';
-import { historyHasDealContext } from '../utils/dealContext';
+import { historyHasDealContext, buildUnseenPhotosNote } from '../utils/dealContext';
 import { joinReplyTexts } from '../utils/chatReply';
 import { looksLikeToolsUnsupportedError, classifyChatError, isTransientChatError, isFinalChatError } from '../utils/chatErrors';
 import { getFichesCatalog } from './useFichesCatalog';
@@ -720,8 +720,15 @@ export const useDealChat = (deal, user, configuredModelName, restorationItems) =
             const alreadyShared = fichesSharedInHistory(messages);
             const newFiches = fiches.filter(f => !alreadyShared.has(f.slug));
             turnFicheSlugsRef.current = new Set(fiches.map(f => f.slug));
+            // Photos de la galerie / du fil que le modèle ne voit pas (ajoutées après le 1er message, ou jointes dans un tour
+            // resté sans réponse) : signalées avec leur ref, rappelables via request_photo_review.
+            const unseenPhotosNote = withPhotoRecall
+                ? buildUnseenPhotosNote(photoRefIndex, messages, sanitizeHistory(messages),
+                    dealImages.urls.map(url => photoRefIndex.locationToRef.get(`deal:${url}`)).filter(Boolean))
+                : null;
             const contextBlocks = [
                 isFirstMessage ? buildDealContextText(deal) : null,
+                unseenPhotosNote,
                 restorationContextText,
                 buildFichesContextText(newFiches),
                 pendingRequalificationNoteRef.current,
