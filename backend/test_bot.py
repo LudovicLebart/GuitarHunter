@@ -983,6 +983,14 @@ class TestRecordScrapeHealth(unittest.TestCase):
         self.bot.repo.mark_scrape_run_alerted.assert_called_once_with(42)
 
     @patch("backend.bot.NotificationService")
+    def test_successful_scan_does_not_alert_on_older_failures(self, mock_notif):
+        # Premier scan réussi après un correctif : les échecs d'avant restent dans la fenêtre, pas d'alerte.
+        self.bot.repo.recent_scrape_outcomes.return_value = ["ok"] + ["geo_mismatch"] * 7 + ["ok"] * 2
+        self._record("ok")
+        mock_notif.notify_scrape_health.assert_not_called()
+        self.bot.repo.mark_scrape_run_alerted.assert_not_called()
+
+    @patch("backend.bot.NotificationService")
     def test_cooldown_suppresses_repeated_alert(self, mock_notif):
         self.bot.repo.recent_scrape_outcomes.return_value = ["geo_mismatch"] * 5
         self.bot.repo.was_scrape_alerted_recently.return_value = True

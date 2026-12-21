@@ -104,6 +104,18 @@ class TestShouldAlert(unittest.TestCase):
     def test_healthy_history_no_alert(self):
         self.assertFalse(sh.should_alert([sh.OK] * 10)[0])
 
+    def test_latest_scan_ok_never_alerts_even_with_old_failures(self):
+        # Cas Paris du 2026-12-20 : premier scan réussi après le correctif, 7 échecs d'avant dans la fenêtre.
+        history = [sh.OK] + [sh.GEO_MISMATCH] * 7 + [sh.OK] * 2
+        self.assertEqual(sh.should_alert(history), (False, None, 0))
+
+    def test_new_failure_after_ok_still_uses_the_window(self):
+        # Un échec qui revient après un succès alerte encore si la fenêtre est majoritairement en échec.
+        history = [sh.GEO_MISMATCH, sh.OK] + [sh.GEO_MISMATCH] * 4
+        alert, code, n = sh.should_alert(history)
+        self.assertTrue(alert)
+        self.assertEqual((code, n), (sh.GEO_MISMATCH, 5))
+
 
 class TestIsNearTarget(unittest.TestCase):
     def test_same_region_code(self):

@@ -142,8 +142,14 @@ def should_alert(outcomes):
 
     `outcomes` : codes des scans connus, du PLUS RÉCENT au plus ancien.
     Retourne (alerter: bool, code dominant: str|None, nombre d'échecs récents: int).
+    Jamais d'alerte si le scan le plus récent est `ok` (2026-12-20) : on n'alerte que sur un échec.
     """
     if not outcomes:
+        return False, None, 0
+    # Le scan qui vient de se terminer a réussi : pas d'alerte, même si la fenêtre garde des échecs
+    # plus anciens. Sinon le premier scan réussi après un correctif déclenche une alerte comptant les
+    # échecs d'AVANT le correctif (Paris, 2026-12-20 21:10 UTC : « 7 échecs », dernier succès à la même minute).
+    if outcomes[0] not in FAILURE_OUTCOMES:
         return False, None, 0
 
     consecutive = 0
