@@ -45,7 +45,7 @@ jobs:
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
           tags: tag:ci
 
-      - name: Diagnostic lecture seule - installation de Silo possible ?
+      - name: Diagnostic lecture seule - état du bot après le déploiement dev du 2026-12-21
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.SERVER_IP }}
@@ -54,19 +54,20 @@ jobs:
           timeout: 60s
           command_timeout: 2m
           script: |
-            t() { if eval "$2" >/dev/null 2>&1; then echo "OK  $1"; else echo "NON $1"; fi; }
-            echo "--- sudo sans mot de passe (aucune commande exécutée, test -l uniquement) ---"
-            t "sudo général"                 "sudo -n true"
-            t "sudo tee /etc/systemd/system" "sudo -n -l tee /etc/systemd/system/silo.service"
-            t "sudo systemctl daemon-reload" "sudo -n -l systemctl daemon-reload"
-            t "sudo mkdir /srv/silo"         "sudo -n -l mkdir -p /srv/silo"
-            t "sudo visudo"                  "sudo -n -l visudo -cf /etc/sudoers.d/silo"
-            t "sudo tailscale funnel"        "sudo -n -l tailscale funnel status"
-            t "tailscale funnel sans sudo"   "tailscale funnel status"
-            t "sudo apt-get"                 "sudo -n -l apt-get install -y nodejs"
-            echo "--- Outils ---"
-            echo "node: $(/usr/bin/node -v 2>/dev/null || echo absent)   npm: $(/usr/bin/npm -v 2>/dev/null || echo absent)"
-            t "git" "command -v git"; t "python3" "command -v python3"; t "ssh-keygen" "command -v ssh-keygen"
-            t "port 8095 libre" "! ss -ltn 'sport = :8095' | grep -q LISTEN"
-            t "accès github.com:22 (ssh)" "timeout 8 bash -c '</dev/tcp/github.com/22'"
-            t "/srv existe" "test -d /srv"
+            # Lecture seule : aucun redémarrage, aucune écriture. Dépôt PUBLIC : sortie filtrée et masquée
+            # (courriels, liens, identifiants longs) pour ne rien exposer d'un utilisateur ni d'une annonce.
+            redact() { sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/<courriel>/g; s#https?://[^ ]+#<lien>#g; s/[A-Za-z0-9_-]{20,}/<id>/g; s/\b[0-9]{6,}\b/<nombre>/g'; }
+            echo "--- État actuel du service guitare-hunter ---"
+            echo "is-active : $(systemctl is-active guitare-hunter)"
+            systemctl show guitare-hunter -p ActiveState -p SubState -p NRestarts -p Result -p ExecMainStatus -p ExecMainStartTimestamp -p ActiveEnterTimestamp -p ExecMainExitTimestamp
+            echo "--- Commit en place dans ~/GuitareHunter ---"
+            git -C ~/GuitareHunter log -1 --format='%h %ad %s' --date=iso 2>/dev/null | cut -c1-90
+            echo "--- Démarrages du bot depuis 00:55 UTC (plus d'un = relances) ---"
+            journalctl -u guitare-hunter --since "2026-12-21 00:55:00 UTC" --no-pager -o short-iso 2>/dev/null | grep -cE "Started|Démarré" || true
+            echo "--- Journal du service autour du déploiement (00:55:40 -> 00:59:00 UTC), filtré ---"
+            journalctl -u guitare-hunter --since "2026-12-21 00:55:40 UTC" --until "2026-12-21 00:59:00 UTC" --no-pager -o short-iso 2>&1 \
+              | grep -E 'systemd|DEBUG|Traceback|File "|Error|rror:|Exception|❌|⚠️|exited|Failed|Started|Stopp|Pool|Firebase|Xvfb|xvfb|Killed|signal|démarr|Sortie' \
+              | sed -E 's/^(\S+) \S+ /\1 /' | redact | cut -c1-220 | head -120
+            echo "--- 15 dernières lignes d'erreur du service (toutes dates), filtrées ---"
+            journalctl -u guitare-hunter --since "2026-12-20 12:00:00 UTC" --no-pager -o short-iso -p warning 2>&1 \
+              | sed -E 's/^(\S+) \S+ /\1 /' | redact | cut -c1-220 | tail -15
