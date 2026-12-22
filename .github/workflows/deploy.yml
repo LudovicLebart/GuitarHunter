@@ -121,6 +121,7 @@ jobs:
             backend.api.test_input_guard \
             backend.api.test_chat_cap \
             backend.api.test_prod_sync \
+            backend.api.test_schema_lock \
             backend.test_ci_coverage \
             backend.test_constraints
 

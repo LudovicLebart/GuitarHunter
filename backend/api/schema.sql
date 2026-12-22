@@ -8,6 +8,20 @@
 -- l'application filtre systématiquement dessus (remplace les Firestore Security Rules,
 -- voir FIRESTORE_MIGRATION_PLAN.md §1 "Auth inchangée").
 
+-- Verrou de démarrage (2026-12-22) : le bot (backend/pg_db.py) et les API (backend/api/db.py)
+-- jouent ce fichier à chaque démarrage, et le déploiement les redémarre à la même seconde.
+-- Deux exécutions simultanées font échouer l'une d'elles sur les CREATE OR REPLACE FUNCTION /
+-- CREATE TRIGGER (« tuple concurrently updated ») : le 20 et le 21 déc., le bot a planté au
+-- démarrage, systemd l'a relancé 10 s plus tard et le contrôle final du déploiement a échoué.
+-- Ce verrou consultatif met les exécutions en file : la seconde attend que la première ait
+-- validé, puis rejoue des instructions idempotentes. `_xact_` = libéré automatiquement à la fin
+-- de la transaction, jamais de verrou orphelin. Il ne vaut que si TOUT le fichier tourne dans
+-- UNE transaction : c'est le cas des deux pilotes (psycopg hors autocommit dans pg_db.py ;
+-- asyncpg sans paramètres = protocole simple, une transaction implicite pour le script entier).
+-- Donc : doit rester la première instruction, et pas de BEGIN/COMMIT dans ce fichier
+-- (garde-fou : backend/api/test_schema_lock.py). Clé arbitraire, propre à ce schéma.
+SELECT pg_advisory_xact_lock(482193001);
+
 CREATE TABLE IF NOT EXISTS users (
     uid              TEXT PRIMARY KEY,
     bot_status       TEXT NOT NULL DEFAULT 'idle',

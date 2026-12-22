@@ -39,6 +39,9 @@ def init_pool() -> ConnectionPool:
         _pool = ConnectionPool(
             DATABASE_URL, min_size=1, max_size=10, kwargs={"row_factory": dict_row}, open=True,
         )
+        # Une seule transaction (connexion hors autocommit, validée à la sortie du `with`) : le
+        # verrou en tête de schema.sql tient jusqu'au bout et l'API ne peut pas jouer le schéma en
+        # même temps (plantage au démarrage du 20-21 déc. 2026, voir schema.sql).
         with _pool.connection() as conn:
             conn.execute(SCHEMA_PATH.read_text(encoding="utf-8"))
     return _pool
