@@ -6,8 +6,8 @@ simultanées font échouer l'une d'elles (« tuple concurrently updated » sur l
 FUNCTION / CREATE TRIGGER) : le bot plantait, systemd le relançait 10 s plus tard et le contrôle final du
 déploiement échouait (20 et 21 déc. 2026).
 
-- Sans Postgres : le verrou est la première instruction et le fichier ne contient aucun BEGIN/COMMIT
-  (sinon le verrou serait libéré avant la fin du script).
+- Sans Postgres : le verrou est la première instruction et le fichier ne contient aucun ordre de
+  transaction (BEGIN, COMMIT…), qui libérerait le verrou avant la fin du script.
 - Avec Postgres (`KB_TEST_DATABASE_URL`, base jetable) : plusieurs exécutions simultanées, comme le
   font les deux pilotes au démarrage, passent toutes.
 """
@@ -18,9 +18,16 @@ import threading
 import unittest
 
 SCHEMA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "schema.sql")
-LOCK_RE = re.compile(r"^SELECT\s+pg_advisory_xact_lock\(\s*\d+\s*\)\s*;", re.IGNORECASE)
+LOCK_RE = re.compile(r"^SELECT\s+pg_advisory_xact_lock\(\s*\d+\s*\)$", re.IGNORECASE)
+# Ordres qui terminent ou découpent la transaction (toutes leurs variantes : BEGIN WORK, COMMIT AND CHAIN,
+# START TRANSACTION ISOLATION LEVEL…, ABORT, END TRANSACTION, COMMIT PREPARED…).
+TX_CONTROL_RE = re.compile(
+    r"^(BEGIN|COMMIT|ROLLBACK|ABORT|END|START\s+TRANSACTION|SAVEPOINT|RELEASE|PREPARE\s+TRANSACTION)\b",
+    re.IGNORECASE,
+)
 PARALLEL = 4
 ROUNDS = 3
+TIMEOUT_S = 120
 
 
 def _schema_sql() -> str:
@@ -28,23 +35,76 @@ def _schema_sql() -> str:
         return fh.read()
 
 
-def _without_comments_and_bodies(sql: str) -> str:
-    """Retire les commentaires `--` et les corps `$$ ... $$` (où BEGIN/END sont du plpgsql, pas des
-    ordres de transaction)."""
-    sql = re.sub(r"\$\$.*?\$\$", "$$$$", sql, flags=re.DOTALL)
-    return "\n".join(line.split("--", 1)[0] for line in sql.splitlines())
+_DOLLAR_TAG_RE = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)?\$")
+
+
+def top_level_statements(sql: str) -> list[str]:
+    """Découpe un script SQL en instructions de premier niveau, sans commentaires (`--`, `/* */`
+    imbriqués) et en remplaçant chaînes ('…', "…") et corps entre dollars ($$…$$, $tag$…$tag$) par un
+    marqueur : un BEGIN/END de plpgsql ou un `;` dans un corps n'est pas pris pour une instruction."""
+    out, i, n = [], 0, len(sql)
+    while i < n:
+        c = sql[i]
+        if sql.startswith("--", i):
+            j = sql.find("\n", i)
+            i = n if j < 0 else j
+        elif sql.startswith("/*", i):
+            depth, i = 1, i + 2
+            while i < n and depth:
+                if sql.startswith("/*", i):
+                    depth, i = depth + 1, i + 2
+                elif sql.startswith("*/", i):
+                    depth, i = depth - 1, i + 2
+                else:
+                    i += 1
+            out.append(" ")
+        elif c in ("'", '"'):
+            j = i + 1
+            while j < n:
+                if sql[j] == c and j + 1 < n and sql[j + 1] == c:   # '' ou "" échappé
+                    j += 2
+                elif sql[j] == c:
+                    break
+                else:
+                    j += 1
+            out.append(" _str_ ")
+            i = j + 1
+        elif c == "$" and (m := _DOLLAR_TAG_RE.match(sql, i)) and not (i and (sql[i - 1].isalnum() or sql[i - 1] == "_")):
+            tag = m.group(0)
+            j = sql.find(tag, m.end())
+            out.append(" _body_ ")
+            i = n if j < 0 else j + len(tag)
+        else:
+            out.append(c)
+            i += 1
+    return [" ".join(s.split()) for s in "".join(out).split(";") if s.strip()]
+
+
+class TestStatementSplitter(unittest.TestCase):
+    """Le découpage lui-même, sur les cas qui trompaient une simple expression régulière."""
+
+    def test_tagged_dollar_body_and_comment_with_dollars(self):
+        sql = ("-- exemple : AS $$ ... $$\n"
+               "CREATE FUNCTION f() RETURNS void AS $fn$ BEGIN PERFORM 1; END; $fn$ LANGUAGE plpgsql;\n"
+               "/* en-tête /* imbriqué */ COMMIT; */ SELECT 'a;b' ;")
+        self.assertEqual(top_level_statements(sql),
+                         ["CREATE FUNCTION f() RETURNS void AS _body_ LANGUAGE plpgsql", "SELECT _str_"])
+
+    def test_transaction_control_variants_are_seen(self):
+        sql = "SELECT 1; BEGIN TRANSACTION; COMMIT WORK; END TRANSACTION; ABORT; SELECT 2; COMMIT AND CHAIN;"
+        found = [s for s in top_level_statements(sql) if TX_CONTROL_RE.match(s)]
+        self.assertEqual(len(found), 5)
 
 
 class TestSchemaLockStatic(unittest.TestCase):
     def test_lock_is_first_statement(self):
-        code = _without_comments_and_bodies(_schema_sql()).strip()
-        self.assertRegex(code, LOCK_RE, "schema.sql doit commencer par SELECT pg_advisory_xact_lock(<clé>);")
+        statements = top_level_statements(_schema_sql())
+        self.assertTrue(statements and LOCK_RE.match(statements[0]),
+                        f"schema.sql doit commencer par SELECT pg_advisory_xact_lock(<clé>); (trouvé : {statements[:1]})")
 
     def test_no_transaction_control(self):
-        code = _without_comments_and_bodies(_schema_sql())
-        found = re.findall(r"^\s*(BEGIN|COMMIT|ROLLBACK|END|START\s+TRANSACTION)\b\s*;", code,
-                           re.IGNORECASE | re.MULTILINE)
-        self.assertEqual(found, [], "un BEGIN/COMMIT dans schema.sql libérerait le verrou avant la fin du script")
+        found = [s for s in top_level_statements(_schema_sql()) if TX_CONTROL_RE.match(s)]
+        self.assertEqual(found, [], "un ordre de transaction dans schema.sql libérerait le verrou avant la fin du script")
 
 
 def _test_dsn() -> str | None:
@@ -71,87 +131,71 @@ class TestSchemaLockConcurrent(unittest.TestCase):
         with psycopg.connect(_test_dsn(), autocommit=True) as conn:
             conn.execute(cls.schema)
 
-    def test_psycopg_parallel_runs(self):
+    def _run_threads(self, targets):
+        threads = [threading.Thread(target=t, daemon=True) for t in targets]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=TIMEOUT_S)
+        self.assertFalse(any(t.is_alive() for t in threads), f"une exécution du schéma bloque encore après {TIMEOUT_S} s")
+
+    def _psycopg_runner(self, barrier, errors):
         """Comme `backend/pg_db.py::init_pool` : connexion hors autocommit, script entier, puis commit."""
         import psycopg
-        for _ in range(ROUNDS):
-            barrier = threading.Barrier(PARALLEL)
-            errors = []
 
-            def run():
-                try:
-                    with psycopg.connect(_test_dsn()) as conn:   # autocommit=False, commit à la sortie
-                        barrier.wait(timeout=30)
-                        conn.execute(self.schema)
-                except Exception as exc:  # noqa: BLE001 — on veut voir toute erreur
-                    errors.append(repr(exc))
+        def run():
+            try:
+                with psycopg.connect(_test_dsn()) as conn:   # autocommit=False, commit à la sortie
+                    barrier.wait(timeout=30)
+                    conn.execute(self.schema)
+            except Exception as exc:  # noqa: BLE001 — on veut voir toute erreur
+                errors.append(repr(exc))
+        return run
 
-            threads = [threading.Thread(target=run) for _ in range(PARALLEL)]
-            for t in threads:
-                t.start()
-            for t in threads:
-                t.join(timeout=120)
-            self.assertEqual(errors, [])
-
-    def test_asyncpg_parallel_runs(self):
+    def _asyncpg_runner(self, barrier, errors):
         """Comme `backend/api/db.py::init_pool` : `conn.execute(script)` sans paramètres."""
-        try:
-            import asyncpg
-        except ImportError:
-            self.skipTest("asyncpg non installé")
+        import asyncpg
 
-        async def one():
+        async def run():
             conn = await asyncpg.connect(_test_dsn())
             try:
+                await asyncio.to_thread(barrier.wait, 30)
                 await conn.execute(self.schema)
             finally:
                 await conn.close()
 
-        async def rounds():
-            for _ in range(ROUNDS):
-                results = await asyncio.gather(*(one() for _ in range(PARALLEL)), return_exceptions=True)
-                self.assertEqual([repr(r) for r in results if isinstance(r, BaseException)], [])
+        def thread_main():
+            try:
+                asyncio.run(asyncio.wait_for(run(), TIMEOUT_S))
+            except Exception as exc:  # noqa: BLE001
+                errors.append(repr(exc))
+        return thread_main
 
-        asyncio.run(rounds())
+    def test_psycopg_parallel_runs(self):
+        for _ in range(ROUNDS):
+            barrier, errors = threading.Barrier(PARALLEL), []
+            self._run_threads([self._psycopg_runner(barrier, errors) for _ in range(PARALLEL)])
+            self.assertEqual(errors, [])
+
+    def test_asyncpg_parallel_runs(self):
+        try:
+            import asyncpg  # noqa: F401
+        except ImportError:
+            self.skipTest("asyncpg non installé")
+        for _ in range(ROUNDS):
+            barrier, errors = threading.Barrier(PARALLEL), []
+            self._run_threads([self._asyncpg_runner(barrier, errors) for _ in range(PARALLEL)])
+            self.assertEqual(errors, [])
 
     def test_mixed_drivers_parallel_runs(self):
         """Le cas réel : le bot (psycopg) et une API (asyncpg) à la même seconde."""
         try:
-            import asyncpg
+            import asyncpg  # noqa: F401
         except ImportError:
             self.skipTest("asyncpg non installé")
-        import psycopg
-
         for _ in range(ROUNDS):
-            barrier = threading.Barrier(2)
-            errors = []
-
-            def bot():
-                try:
-                    with psycopg.connect(_test_dsn()) as conn:
-                        barrier.wait(timeout=30)
-                        conn.execute(self.schema)
-                except Exception as exc:  # noqa: BLE001
-                    errors.append(repr(exc))
-
-            def api():
-                async def run():
-                    conn = await asyncpg.connect(_test_dsn())
-                    try:
-                        barrier.wait(timeout=30)
-                        await conn.execute(self.schema)
-                    finally:
-                        await conn.close()
-                try:
-                    asyncio.run(run())
-                except Exception as exc:  # noqa: BLE001
-                    errors.append(repr(exc))
-
-            threads = [threading.Thread(target=bot), threading.Thread(target=api)]
-            for t in threads:
-                t.start()
-            for t in threads:
-                t.join(timeout=120)
+            barrier, errors = threading.Barrier(2), []
+            self._run_threads([self._psycopg_runner(barrier, errors), self._asyncpg_runner(barrier, errors)])
             self.assertEqual(errors, [])
 
 

@@ -40,13 +40,19 @@ async def init_pool() -> asyncpg.Pool:
     """Crée le pool de connexions et joue le schéma (idempotent). Appelé au démarrage de l'API."""
     global _pool
     if _pool is None:
-        _pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=10, init=_register_json_codecs)
+        pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=10, init=_register_json_codecs)
         schema_sql = SCHEMA_PATH.read_text(encoding="utf-8")
         # Sans paramètres, asyncpg envoie le script d'un bloc (une transaction implicite) : le
         # verrou en tête de schema.sql tient jusqu'au bout et le bot ne peut pas jouer le schéma en
         # même temps (plantage au démarrage du 20-21 déc. 2026, voir schema.sql).
-        async with _pool.acquire() as conn:
-            await conn.execute(schema_sql)
+        # `_pool` n'est publié qu'après le schéma (même raison que backend/pg_db.py).
+        try:
+            async with pool.acquire() as conn:
+                await conn.execute(schema_sql)
+        except BaseException:
+            await pool.close()
+            raise
+        _pool = pool
     return _pool
 
 
