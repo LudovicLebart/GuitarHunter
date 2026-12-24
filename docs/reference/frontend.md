@@ -36,7 +36,7 @@ Firebase Auth (e-mail et mot de passe : connexion, **inscription**, réinitialis
 Les filtres, le tri et la recherche texte se font **côté navigateur** sur l'index complet en mémoire ; la recherche texte normalise sans accents ni ponctuation. Les préférences de filtres sont sauvegardées dans la configuration utilisateur (`uiFilters`).
 
 ## Chat d'annonce (`useDealChat`, `geminiChatService`, `claudeChatService`)
-- Modèle par défaut : `claude-sonnet-5-5` (`DEFAULT_CHAT_MODEL`, réglage `analysisConfig.chatModel`) ; un nom `claude-*` passe par l'API (SSE), sinon Gemini est appelé directement depuis le navigateur par Firebase AI Logic.
+- Modèle par défaut : `claude-sonnet-5-6` (`DEFAULT_CHAT_MODEL`, réglage `analysisConfig.chatModel` ; une valeur `claude-sonnet-5-5` déjà enregistrée est convertie par `normalizeChatModel`) ; un nom `claude-*` passe par l'API (SSE), sinon Gemini est appelé directement depuis le navigateur par Firebase AI Logic.
 - L'historique est lu et écrit par l'API (`/deals/{id}/chat`) et rafraîchi par WebSocket. Le contexte de l'annonce (texte, photos, plan de restauration, fiches utiles) n'est joint que tant que l'historique rejouable ne le contient pas déjà (`historyHasDealContext`).
 - Outils déclarés côté navigateur, exécutés par lui : proposition d'étape de restauration (`validateRestorationStepProposal`, `fiche_slug` seulement parmi les fiches fournies au modèle), réorganisation, rappel d'une photo élidée, requalification de l'annonce (`validateDealRequalificationProposal`) ; consultation d'Opus (`consultOpus`).
 - Photos de l'annonce remplacées à l'écriture par des références courtes et stables (hachage du chemin) pour ne pas dépasser la taille des messages ; élision des anciennes photos à la relecture de l'historique.

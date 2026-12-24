@@ -58,7 +58,7 @@ Déclenché par `expert_trigger_reason`, dans cet ordre (le premier qui correspo
 6. `confidence` < `proTriggerConfidenceThreshold` (0,75) ;
 7. verdict `COLLECTION`.
 
-Fournisseur `T3_PROVIDER` : **`claude` par défaut** (`T3_CLAUDE_MODEL = claude-sonnet-5-5`, effort `high`, 16 000 tokens, 300 s, photos à 1 568 px, cache de prompt `5m`), ou `gemini` (`expertModel`/`proModel`, défaut `gemini-3.1-pro-preview`). Avec Claude, le modèle de la configuration est ignoré. Le prompt est le prompt de base suivi du contexte de l'Expert (`expertProContextInstruction`, rempli avec le verdict et le résumé du T2). La partie statique avant « Détails de l'annonce : » est envoyée comme bloc `system` mis en cache. Avec `T3_KNOWLEDGE_ENABLED` (**éteint**), l'outil `lookup_brand` (4 appels au plus par analyse, 3 tours d'outils) et des consignes de lecture des photos sont ajoutés.
+Fournisseur `T3_PROVIDER` : **`claude` par défaut** (`T3_CLAUDE_MODEL = claude-sonnet-5-6`, effort `high`, 16 000 tokens, 300 s, photos à 1 568 px, cache de prompt `5m`), ou `gemini` (`expertModel`/`proModel`, défaut `gemini-3.1-pro-preview`). Avec Claude, le modèle de la configuration est ignoré. Le prompt est le prompt de base suivi du contexte de l'Expert (`expertProContextInstruction`, rempli avec le verdict et le résumé du T2). La partie statique avant « Détails de l'annonce : » est envoyée comme bloc `system` mis en cache. Avec `T3_KNOWLEDGE_ENABLED` (**éteint**), l'outil `lookup_brand` (4 appels au plus par analyse, 3 tours d'outils) et des consignes de lecture des photos sont ajoutés.
 Le résultat de l'Expert **remplace** celui de l'Analyste. Un échec de l'Expert **lève `RuntimeError`** : l'analyse est perdue, l'appelant la traite comme un échec.
 
 ### Sortie

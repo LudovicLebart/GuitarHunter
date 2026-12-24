@@ -11,6 +11,14 @@ Ce document sert à suivre les tâches à accomplir, les bugs à corriger et les
 
 ---
 
+## Passage à Claude Sonnet 5.6 et Opus 5.6 (2026-12-24)
+
+- [x] Code, tarifs et tests (journal W52).
+- [ ] À vérifier en réel après déploiement : chat à plusieurs tours avec un outil (la 5.6 refuse, 400, un historique modifié après une réflexion du modèle), consultation d'Opus, analyse Expert.
+- [ ] Si la consultation d'Opus échoue : vérifier la conservation des données du compte Anthropic (Opus 5.6 exige 30 jours).
+
+---
+
 ## 🔌 Leaf Hunter : extension « Nissan Leaf d'occasion » (2026-11-23, phases 1 à 4 déployées sur `dev` ; Facebook, phases 5 et 6 codées sur `ccr-53ac32f1-id7v2n`, **non déployées**)
 
 Plan complet (décisions, risques, questions) : [`plans/LEAF_HUNTER_PLAN.md`](plans/LEAF_HUNTER_PLAN.md). Besoin : Leaf 2016-2018, budget bas (5 000 à 7 500 $, viser le bas), ~50 km/jour en hiver au Québec.
