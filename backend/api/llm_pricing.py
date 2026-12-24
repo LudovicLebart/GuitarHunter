@@ -4,13 +4,15 @@ modules de `backend/`, donc ce fichier (dans `backend/api/`) ne doit rien import
 
 $ par million de tokens ; `cached` = facteur appliqué aux tokens lus depuis le cache (INCLUS dans `in`). Sources : page
 de tarifs Anthropic relue le 2026-11-01 (Opus 5.5 : 4 $ / 20 $, lecture de cache 0,20 $ ; Sonnet 5.5 : 2 $ / 10 $, lecture
-0,10 $ ; écriture de cache 1,25 × l'entrée en TTL 5 min, 2 × en TTL 1 h) ; Gemini 3.1 Pro : journal du 2026-07-08.
+0,10 $ ; Sonnet 5.6 et Opus 5.6 aux mêmes prix, relevés le 2026-12-24 ; écriture de cache 1,25 × l'entrée en TTL 5 min, 2 × en TTL 1 h) ; Gemini 3.1 Pro : journal du 2026-07-08.
 """
 
 DAILY_ALERT_USD = 2.0  # seuil d'alerte (jamais de blocage), tous modèles confondus — décision de l'utilisateur 2026-11-01
 
 PRICING = {
     "gemini-3.1-pro-preview": {"in": 2.00, "out": 12.00, "cached": 0.25},
+    "claude-sonnet-5-6": {"in": 2.00, "out": 10.00, "cached": 0.05},
+    "claude-opus-5-6": {"in": 4.00, "out": 20.00, "cached": 0.05},
     "claude-sonnet-5-5": {"in": 2.00, "out": 10.00, "cached": 0.05},
     "claude-opus-5-5": {"in": 4.00, "out": 20.00, "cached": 0.05},
 }

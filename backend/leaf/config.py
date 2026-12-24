@@ -13,7 +13,7 @@ DEFAULT_RADIUS_KM = 150
 AI_PROVIDERS = ("local", "gemini")           # chaîne d'analyse IA : Qwen local (Dell) puis Gemini Flash
 DEFAULT_AI_MAX_CALLS = 30
 DEFAULT_EXPERT_MAX_CALLS = 5
-DEFAULT_PHOTO_MAX_CALLS = 20          # appels de lecture de photos (tri + lecture) par 24 h          # analyses approfondies (Sonnet 5.5) par 24 h
+DEFAULT_PHOTO_MAX_CALLS = 20          # appels de lecture de photos (tri + lecture) par 24 h          # analyses approfondies (Sonnet 5.6) par 24 h
 VALID_SOURCES = ("kijiji", "autohebdo", "facebook")
 DEFAULT_SOURCES = ("kijiji", "autohebdo")     # Facebook (navigateur, expérimental) : à activer explicitement
 # Ville de référence (décision utilisateur 2026-11-22) : Saint-Bruno-de-Montarville, coordonnées du catalogue

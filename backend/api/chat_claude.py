@@ -3,7 +3,7 @@ valide, appelle l'API Anthropic (la clé reste côté serveur) et renvoie le tex
 l'usage dans `llm_usage` (le coût du chat ne repose donc pas sur un chiffre déclaré par le navigateur) puis vérifie l'alerte.
 
 Deux usages :
-- `stream_chat`  : tour de conversation (Sonnet 5.5 par défaut, Opus 5.5 possible), outils fournis par le navigateur qui les
+- `stream_chat`  : tour de conversation (Sonnet 5.6 ; Opus 5.6 seulement par consultation), outils fournis par le navigateur qui les
   exécute (propositions d'étapes, rappel de photo, requalification) ; cache de prompt sur le système et la fin de la conversation.
 - `stream_consult` : consultation d'Opus. Il ne reçoit PAS la conversation : seulement un dossier autonome rédigé par Sonnet
   (jusqu'à 2 photos), sans outils, avec une réponse plafonnée et une consigne système fixée ici (Opus coûte cher).
@@ -21,8 +21,10 @@ from backend.api import cost_alert, model_alerts, usage_repo
 
 log = logging.getLogger("chat_claude")
 
-SONNET = "claude-sonnet-5-5"
-OPUS = "claude-opus-5-5"
+SONNET = "claude-sonnet-5-6"
+OPUS = "claude-opus-5-6"
+# Anciens identifiants encore envoyés (réglage `chatModel` déjà enregistré, site pas encore redéployé) : convertis.
+LEGACY_CHAT_MODELS = {"claude-sonnet-5-5": SONNET}
 # La route du chat n'accepte que Sonnet : Opus n'est joignable que par la consultation (dossier borné, sans outils, réponse
 # plafonnée), jamais en conversation libre — sinon n'importe quel compte pourrait l'appeler directement.
 CHAT_MODELS = (SONNET,)
@@ -113,6 +115,7 @@ def _clean_block(block: dict, counters: dict) -> dict:
 
 def validate_chat(system: str, tools: list, messages: list, model: str) -> dict:
     """Valide et nettoie une requête de chat ; retourne les arguments prêts pour l'API, plus `images` (compte)."""
+    model = LEGACY_CHAT_MODELS.get(model, model)
     if model not in CHAT_MODELS:
         raise ChatRequestError("Modèle non autorisé.")
     if not isinstance(system, str) or not system.strip() or len(system) > MAX_SYSTEM_CHARS:

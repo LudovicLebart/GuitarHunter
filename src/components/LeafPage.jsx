@@ -343,7 +343,7 @@ const LeafDetail = ({ id, api }) => {
                 </div>
                 {expertState.error && <p className="text-sm text-rose-300">{expertState.error}</p>}
                 {!expert && !expertState.running && !expertState.error && (
-                    <p className="text-xs text-slate-500">À la demande seulement (appel payant à Claude Sonnet 5.5, plafonné par jour dans les réglages) : avis argumenté, questions à poser au vendeur, points d'inspection et prix plafond.</p>
+                    <p className="text-xs text-slate-500">À la demande seulement (appel payant à Claude Sonnet 5.6, plafonné par jour dans les réglages) : avis argumenté, questions à poser au vendeur, points d'inspection et prix plafond.</p>
                 )}
                 {expert && (
                     <div className="space-y-3">

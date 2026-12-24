@@ -4,9 +4,13 @@
 
 export const isClaudeModel = (name) => String(name || '').startsWith('claude');
 
+// Un réglage `chatModel` enregistré avec l'ancien identifiant passe au modèle actuel (le serveur fait de même).
+const LEGACY_CHAT_MODELS = { 'claude-sonnet-5-5': 'claude-sonnet-5-6' };
+export const normalizeChatModel = (name) => LEGACY_CHAT_MODELS[name] || name;
+
 // Modèles proposés par le réglage `analysisConfig.chatModel` (Opus n'y figure pas : il n'est consulté qu'à la demande).
 export const CHAT_MODEL_OPTIONS = [
-    { value: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 (défaut)' },
+    { value: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6 (défaut)' },
     { value: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro (secours)' },
 ];
 
@@ -111,7 +115,7 @@ export const parseSseBuffer = (buffer) => {
 // Coût estimé (en $) d'un tour, d'après l'usage renvoyé par le serveur. Tarifs de `backend/api/llm_pricing.py` (à garder
 // synchronisés) : écriture de cache 1,25 × l'entrée (TTL 5 min), lecture 5 %.
 // `claudeChat.test.js` compare ce tableau à `llm_pricing.py` : un prix changé d'un seul côté fait échouer le test.
-export const PRICES = { 'claude-sonnet-5-5': { in: 2, out: 10, cached: 0.05 }, 'claude-opus-5-5': { in: 4, out: 20, cached: 0.05 } };
+export const PRICES = { 'claude-sonnet-5-6': { in: 2, out: 10, cached: 0.05 }, 'claude-opus-5-6': { in: 4, out: 20, cached: 0.05 }, 'claude-sonnet-5-5': { in: 2, out: 10, cached: 0.05 }, 'claude-opus-5-5': { in: 4, out: 20, cached: 0.05 } };
 export const estimateCostUsd = (model, usage = {}) => {
     const price = PRICES[model];
     if (!price) return null;

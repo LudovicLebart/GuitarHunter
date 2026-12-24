@@ -2,12 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     isClaudeModel, schemaToJsonSchema, declarationsToTools, historyToMessages, partsToUserContent,
-    wrapFinalResponse, parseSseBuffer, estimateCostUsd, PRICES,
+    wrapFinalResponse, parseSseBuffer, estimateCostUsd, PRICES, normalizeChatModel,
 } from './claudeChat.js';
 import { readFileSync } from 'node:fs';
 
 test('isClaudeModel reconnaît les modèles Claude uniquement', () => {
-    assert.equal(isClaudeModel('claude-sonnet-5-5'), true);
+    assert.equal(isClaudeModel('claude-sonnet-5-6'), true);
+    assert.equal(normalizeChatModel('claude-sonnet-5-5'), 'claude-sonnet-5-6');
+    assert.equal(normalizeChatModel('gemini-3.1-pro-preview'), 'gemini-3.1-pro-preview');
     assert.equal(isClaudeModel('gemini-3.1-pro-preview'), false);
     assert.equal(isClaudeModel(undefined), false);
 });

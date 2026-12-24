@@ -7,9 +7,9 @@ import { isClaudeModel } from '../utils/claudeChat';
 import { DEAL_CONTEXT_HEADER } from '../utils/dealContext';
 import { getClaudeChatModel } from './claudeChatService';
 
-// Modèle du chat quand `analysisConfig.chatModel` est vide (décision du 2026-11-01 : Claude Sonnet 5.5 pour tout le monde,
+// Modèle du chat quand `analysisConfig.chatModel` est vide (décision du 2026-11-01 : Claude Sonnet pour tout le monde,
 // Gemini 3.1 Pro restant disponible comme réglage de secours). Un nom `claude-*` passe par l'API (voir claudeChatService.js).
-export const DEFAULT_CHAT_MODEL = 'claude-sonnet-5-5';
+export const DEFAULT_CHAT_MODEL = 'claude-sonnet-5-6';
 
 // Filet de sécurité (2026-08-23, Plan 1 tokens) — la consigne de concision dans SYSTEM_INSTRUCTION
 // est la règle de fond, ce plafond n'intervient qu'en cas de dérive (le modèle ignore la consigne

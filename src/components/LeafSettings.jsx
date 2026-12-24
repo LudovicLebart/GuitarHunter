@@ -98,7 +98,7 @@ const LeafSettings = ({ api, cities = [] }) => {
                                         <Field label="Analyses par jour (plafond)" hint="1 à 500 ; une annonce n'est ré-analysée que si son texte ou son prix change">
                                             <input className={FIELD} inputMode="numeric" value={form.aiMax} onChange={(e) => set({ aiMax: e.target.value })} />
                                         </Field>
-                                        <Field label="Analyses approfondies par jour (Sonnet 5.5)" hint="1 à 50 ; seulement à la demande, bouton « Analyse approfondie »">
+                                        <Field label="Analyses approfondies par jour (Sonnet 5.6)" hint="1 à 50 ; seulement à la demande, bouton « Analyse approfondie »">
                                             <input className={FIELD} inputMode="numeric" value={form.aiExpertMax} onChange={(e) => set({ aiExpertMax: e.target.value })} />
                                         </Field>
                                     </div>

@@ -43,7 +43,7 @@ from backend import guitar_knowledge as gk
 from backend.scripts import knowledge_gate_report as rep
 from backend.scripts import knowledge_review_apply as apply_
 
-DEFAULT_MODEL = os.getenv("T3_CLAUDE_MODEL", "claude-sonnet-5-5")
+DEFAULT_MODEL = os.getenv("T3_CLAUDE_MODEL", "claude-sonnet-5-6")
 SEARCH_TOOL = "web_search_20250305"
 SEARCH_USD = 0.01
 VERDICTS = ("ok", "douteuse", "fausse")
@@ -85,7 +85,8 @@ def ask(client, model, system, user, max_searches, max_tokens=4000, max_pauses=4
     messages = [{"role": "user", "content": user}]
     urls, usage, text_parts = set(), {"in": 0, "out": 0, "searches": 0}, []
     for _ in range(max_pauses + 1):
-        resp = client.messages.create(model=model, max_tokens=max_tokens, system=system, messages=messages, tools=tools)
+        resp = client.messages.create(model=model, max_tokens=max_tokens, system=system, messages=messages, tools=tools,
+                                      extra_body={"output_config": {"effort": "high"}})
         u = _get(resp, "usage")
         usage["in"] += _get(u, "input_tokens", 0) or 0
         usage["out"] += _get(u, "output_tokens", 0) or 0

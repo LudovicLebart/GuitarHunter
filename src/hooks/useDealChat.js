@@ -13,7 +13,7 @@ import {
 import { base64ToBlob, uploadChatPhotoToDealStorage } from '../services/storageService';
 import { buildFichesContextText, fichesSharedInMessages } from '../utils/fiches';
 import { createFichesLookup } from '../utils/fichesLookup';
-import { isClaudeModel, estimateCostUsd } from '../utils/claudeChat';
+import { isClaudeModel, estimateCostUsd, normalizeChatModel } from '../utils/claudeChat';
 import { historyHasDealContext, buildUnseenPhotosNote } from '../utils/dealContext';
 import { joinReplyTexts } from '../utils/chatReply';
 import { looksLikeToolsUnsupportedError, classifyChatError, isTransientChatError, isFinalChatError } from '../utils/chatErrors';
@@ -295,7 +295,7 @@ const FIRESTORE_DOC_SIZE_WARNING_BYTES = 900_000;
 export const useDealChat = (deal, user, configuredModelName, restorationItems) => {
     // Modèle réellement utilisé : sans `analysisConfig.expertModel` (3 comptes sur 8), `getDealChatModel` retombait sur le défaut
     // mais `modelName` restait vide, et `logTokenUsage`/`logChatFailure` n'enregistraient RIEN dans `llm_usage` (2026-11-01).
-    const modelName = configuredModelName || DEFAULT_CHAT_MODEL;
+    const modelName = normalizeChatModel(configuredModelName || DEFAULT_CHAT_MODEL);
     const [messages, setMessages] = useState([]);
     const [loading, setLoading] = useState(true);
     const [sending, setSending] = useState(false);
@@ -894,7 +894,7 @@ export const useDealChat = (deal, user, configuredModelName, restorationItems) =
             const answer = final?.content?.filter(b => b.type === 'text').map(b => b.text).join('').trim();
             if (!answer) throw new Error("Opus n'a renvoyé aucune réponse.");
             // Coût complet : Opus + l'appel du modèle du chat qui a rédigé le dossier (il relit tout l'historique).
-            const opusCost = estimateCostUsd('claude-opus-5-5', final.usage);
+            const opusCost = estimateCostUsd('claude-opus-5-6', final.usage);
             const briefCost = estimateCostUsd(modelName, briefResponse.rawUsage);
             const costText = opusCost == null ? '' : ` — coût estimé ≈ ${(opusCost + (briefCost || 0)).toFixed(2)} $ (Opus ${opusCost.toFixed(2)} $${briefCost == null ? '' : `, dossier ${briefCost.toFixed(2)} $`})`;
             const quotedBrief = brief.split('\n').map(line => `> ${line}`).join('\n');

@@ -215,9 +215,9 @@ T1_KNOWLEDGE_REQUIRE_REVIEW = os.getenv("T1_KNOWLEDGE_REQUIRE_REVIEW", "true").l
 # décision du 2026-09-27, voir `analyzer.py::_run_t3_phase`). Exige ANTHROPIC_API_KEY dans le .env du serveur.
 # Bascule décidée par l'utilisateur le 2026-10-31 après rejeu + examen à l'aveugle (égalité de qualité, coût équivalent).
 T3_PROVIDER = os.getenv("T3_PROVIDER", "claude").strip().lower()
-T3_CLAUDE_MODEL = os.getenv("T3_CLAUDE_MODEL", "claude-sonnet-5-5")
+T3_CLAUDE_MODEL = os.getenv("T3_CLAUDE_MODEL", "claude-sonnet-5-6")
 # Niveau d'effort Anthropic (`output_config.effort`) : low | medium | high | xhigh | max. `high` = défaut
-# de l'API pour Sonnet 5.5. Le raisonnement adaptatif est actif par défaut et COMPTE dans `max_tokens`.
+# de l'API pour Sonnet 5.5 ; Sonnet 5.6 retombe sur `medium` si on ne précise rien, d'où la valeur explicite. Le raisonnement adaptatif est actif par défaut et COMPTE dans `max_tokens`.
 T3_CLAUDE_EFFORT = os.getenv("T3_CLAUDE_EFFORT", "high").strip().lower()
 T3_CLAUDE_MAX_TOKENS = int(os.getenv("T3_CLAUDE_MAX_TOKENS", 16000))
 T3_CLAUDE_TIMEOUT_SECONDS = int(os.getenv("T3_CLAUDE_TIMEOUT_SECONDS", 300))

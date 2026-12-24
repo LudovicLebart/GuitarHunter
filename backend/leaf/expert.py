@@ -1,4 +1,4 @@
-"""Leaf — niveau 3 (Expert, Claude Sonnet 5.5) : prompt, lecture de la réponse et garde-fous. Fonctions PURES.
+"""Leaf — niveau 3 (Expert, Claude Sonnet 5.6) : prompt, lecture de la réponse et garde-fous. Fonctions PURES.
 
 L'Expert ne tourne qu'À LA DEMANDE (bouton « Analyse approfondie », commande `LEAF_ANALYZE`) : il reçoit les faits établis par le code
 (scores, verdict, faits de l'IA niveau 2 déjà prouvés) et produit un avis argumenté, les questions à poser au vendeur, les points à inspecter

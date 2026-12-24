@@ -62,7 +62,7 @@ def _final(blocks=None):
     blocks = blocks or [{"type": "text", "text": "Bonjour"}]
     return SimpleNamespace(
         content=[SimpleNamespace(model_dump=lambda b=b, **_k: b) for b in blocks], stop_reason="end_turn",
-        model="claude-sonnet-5-5",
+        model="claude-sonnet-5-6",
         usage=SimpleNamespace(input_tokens=10, cache_read_input_tokens=100, cache_creation_input_tokens=50, output_tokens=7))
 
 
@@ -87,6 +87,10 @@ class TestValidation(unittest.TestCase):
                      ("s", [], [{"role": "assistant", "content": "x"}], chat_claude.SONNET)):
             with self.assertRaises(chat_claude.ChatRequestError):
                 chat_claude.validate_chat(*args)
+
+    def test_converts_the_previous_sonnet_id_still_stored_or_sent_by_an_old_site(self):
+        req = chat_claude.validate_chat("s", [], [_msg()], "claude-sonnet-5-5")
+        self.assertEqual(req["model"], "claude-sonnet-5-6")
 
     def test_rejects_too_many_tools_and_oversized_images(self):
         tools = [{"name": f"t{i}", "input_schema": {"type": "object"}} for i in range(chat_claude.MAX_TOOLS + 1)]
@@ -151,7 +155,7 @@ class TestEventStream(unittest.TestCase):
         self.assertEqual(events[-1]["usage"], {"input": 10, "cache_read": 100, "cache_write": 50, "output": 7})
         self.assertEqual(seen["system"][0]["cache_control"], {"type": "ephemeral"})  # cache actif en conversation
         (args,) = pool.executed
-        self.assertEqual(args[0], "claude-sonnet-5-5")
+        self.assertEqual(args[0], "claude-sonnet-5-6")
         self.assertEqual(args[5:8], (160, 100, 7))  # entrée (frais + lus + écrits), lus, sortie
         self.assertTrue(args[10])  # ok
         self.assertEqual(args[12], "anthropic")
@@ -259,7 +263,7 @@ class TestRoutes(unittest.TestCase):
         self.assertEqual(_events(chunks)[-1]["type"], "final")
 
     def test_usage_endpoint_refuses_claude_models_declared_by_the_browser(self):
-        usage = {"model": "claude-opus-5-5", "action": "chat_turn", "input_tokens": 5_000_000}
+        usage = {"model": "claude-opus-5-6", "action": "chat_turn", "input_tokens": 5_000_000}
         self.assertEqual(self.client.post("/usage", json=usage).status_code, 422)
         self.assertEqual(self.pool.executed, [])
         ok = self.client.post("/usage", json=dict(usage, model="gemini-3.1-pro-preview", input_tokens=10, cached_tokens=999))
