@@ -374,6 +374,14 @@ class FacebookScraper:
         self.logger.debug(f"Ville rejetée: '{city_name}' (normalisé: '{norm_name}')")
         return False
 
+    def _login_wall(self, page: Page, step):
+        """True (et une ligne au journal) si la page de recherche a été remplacée par la connexion ou un
+        contrôle anti-bot. `step` : ce que le scan venait de faire, pour savoir quand Facebook redirige."""
+        if not is_block_page_url(page.url):
+            return False
+        self.logger.error(f"🚨 BLOCAGE ANTI-BOT DÉTECTÉ après {step} (Redirection {page.url}).")
+        return True
+
     def _scan_result(self, deals=None, anti_bot_blocked=False, rejected_out_of_list=0, total_cards_seen=0,
                       dropped_no_location=0, dropped_no_price=0, error=None, skipped_known=0, stopped_caught_up=False,
                       rejected_near_target=0):
@@ -481,8 +489,17 @@ class FacebookScraper:
             except Exception as e: self.logger.debug(f"Bouton cookies 'Allow all' non cliqué: {e}")
             try: page.get_by_role("button", name="Decline optional cookies").click(timeout=3000)
             except Exception as e: self.logger.debug(f"Bouton cookies 'Decline' non cliqué: {e}")
+            # Le mur de connexion arrive parfois APRÈS le contrôle ci-dessus (2026-12-26) : l'URL est encore bonne
+            # à la fin du chargement, puis Facebook renvoie vers `/login/?next=%2F`. Sans nouveau contrôle, le scan défilait sur la page
+            # de connexion et concluait `no_cards` (« sélecteurs cassés »). L'étape est journalisée.
+            if self._login_wall(page, "le chargement"):
+                return self._scan_result(anti_bot_blocked=True)
             self._close_login_popup(page)
+            if self._login_wall(page, "la fermeture de la fenêtre de connexion"):
+                return self._scan_result(anti_bot_blocked=True)
             self._apply_filters(page, min_price, max_price)
+            if self._login_wall(page, "les filtres de prix"):
+                return self._scan_result(anti_bot_blocked=True)
 
             # Instrumentation (2026-08-25, diagnostic annonce introuvable) : `_apply_filters()`
             # rejoue le filtre prix via l'UI APRÈS que l'URL de départ ait déjà fixé
@@ -692,6 +709,8 @@ class FacebookScraper:
 
             if cancelled:
                 return self._scan_result()
+            if not listings_count and self._login_wall(page, "le défilement"):
+                return self._scan_result(anti_bot_blocked=True)
         except Exception as e:
             scan_error = str(e)
             self.logger.error(f"❌ Erreur scan: {e}", exc_info=True)

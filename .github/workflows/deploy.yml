@@ -99,6 +99,7 @@ jobs:
             backend.leaf.test_leaf_config_parity \
             backend.scraping.test_catchup \
             backend.scraping.test_scroll \
+            backend.scraping.test_login_wall \
             backend.test_pricing \
             backend.scripts.test_repair_fb_city_ids \
             backend.api.test_fiches_api \
