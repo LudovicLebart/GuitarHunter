@@ -22,7 +22,7 @@ from .parser import ListingParser
 from .catchup import CatchUpTracker
 from .scroll import ScrollProgress
 from .zone import card_verdict, may_try_gps_fallback
-from backend.scrape_health import is_near_target
+from backend.scrape_health import is_empty_search_text, is_near_target
 from backend.sold_markers import find_sold_marker, is_block_page_url, is_deleted_item_login_redirect
 
 class FacebookScraper:
@@ -382,9 +382,21 @@ class FacebookScraper:
         self.logger.error(f"🚨 BLOCAGE ANTI-BOT DÉTECTÉ après {step} (Redirection {page.url}).")
         return True
 
+    def _is_empty_search(self, page: Page):
+        """0 carte sans blocage : True si Facebook dit « aucune annonce trouvée », sinon trace ce que la page
+        est devenue (son titre), pour diagnostiquer une page vide ou modifiée."""
+        try:
+            if is_empty_search_text(page.locator("body").inner_text(timeout=3000)):
+                self.logger.info("   ∅ Facebook répond : aucune annonce pour cette recherche (pas un blocage).")
+                return True
+            self.logger.warning(f"   ⚠️ Page ouverte mais aucune annonce lisible, sans blocage ni message « aucune annonce ». Titre : '{page.title()}'")
+        except Exception as e:
+            self.logger.warning(f"   ⚠️ Page de recherche sans annonce et illisible ({e}).")
+        return False
+
     def _scan_result(self, deals=None, anti_bot_blocked=False, rejected_out_of_list=0, total_cards_seen=0,
                       dropped_no_location=0, dropped_no_price=0, error=None, skipped_known=0, stopped_caught_up=False,
-                      rejected_near_target=0):
+                      rejected_near_target=0, empty_search=False):
         """Forme standard retournée par scan_marketplace() à chaque point de sortie,
         pour permettre à run_scan() de comptabiliser les échecs (pas seulement les deals trouvés).
         `error` : message de l'exception interceptée par scan_marketplace() (qui ne la propage pas),
@@ -402,6 +414,7 @@ class FacebookScraper:
             "dropped_no_price": dropped_no_price,
             "skipped_known": skipped_known,
             "stopped_caught_up": stopped_caught_up,
+            "empty_search": empty_search,   # 0 carte et Facebook dit lui-même qu'il n'y a aucune annonce
         }
 
     def scan_marketplace(self, scan_config, should_skip_callback=None, stop_event=None, allow_catchup=True):
@@ -455,6 +468,7 @@ class FacebookScraper:
         dropped_no_price = 0
         gps_pages_used = 0
         gps_rescued = 0
+        empty_search = False
         scan_error = None
 
         try:
@@ -709,8 +723,10 @@ class FacebookScraper:
 
             if cancelled:
                 return self._scan_result()
-            if not listings_count and self._login_wall(page, "le défilement"):
-                return self._scan_result(anti_bot_blocked=True)
+            if not listings_count:
+                if self._login_wall(page, "le défilement"):
+                    return self._scan_result(anti_bot_blocked=True)
+                empty_search = self._is_empty_search(page)
         except Exception as e:
             scan_error = str(e)
             self.logger.error(f"❌ Erreur scan: {e}", exc_info=True)
@@ -719,7 +735,7 @@ class FacebookScraper:
         self.logger.info(f"   👀 {listings_count} carte(s) chargée(s), {skipped_known} déjà connue(s).")
         return self._scan_result(found_deals, rejected_out_of_list=rejected_out_of_list, rejected_near_target=rejected_near_target, total_cards_seen=listings_count,
                                   dropped_no_location=dropped_no_location, dropped_no_price=dropped_no_price, error=scan_error,
-                                  skipped_known=skipped_known, stopped_caught_up=stopped_caught_up)
+                                  skipped_known=skipped_known, stopped_caught_up=stopped_caught_up, empty_search=empty_search)
 
     def scan_specific_url(self, url, on_deal_found):
         self._ensure_session()

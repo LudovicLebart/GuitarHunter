@@ -736,7 +736,7 @@ class GuitarHunterBot:
                 source, city_id, city_name, query, outcome, detail,
                 cards_seen=cards_seen, out_of_list=out_of_list, kept=kept, duration_ms=duration_ms,
             )
-            if outcome != scrape_health.OK:
+            if outcome in scrape_health.FAILURE_OUTCOMES:
                 self.logger.warning(f"⚠️ [Santé {source}] '{city_name}' : {outcome} ({detail or '-'})")
 
             alert, code, failures = scrape_health.should_alert(

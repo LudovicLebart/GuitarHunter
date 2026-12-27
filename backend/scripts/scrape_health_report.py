@@ -8,7 +8,7 @@ Usage (DATABASE_URL exporté — ces scripts ne lisent pas .env) :
     python -m backend.scripts.scrape_health_report --days 30 --user-id <UID>
     python -m backend.scripts.scrape_health_report --only-failing   # masque les villes sans échec
 
-Codes : ok | no_cards | geo_mismatch | blocked | detail_degraded | error (voir backend/scrape_health.py).
+Codes : ok | no_results | no_cards | geo_mismatch | blocked | detail_degraded | error (voir backend/scrape_health.py).
 """
 import sys
 import argparse
@@ -20,9 +20,9 @@ import psycopg
 from psycopg.rows import dict_row
 
 from backend.pg_db import DATABASE_URL
-from backend.scrape_health import FAILURE_OUTCOMES, OK
+from backend.scrape_health import FAILURE_OUTCOMES, NO_RESULTS, OK
 
-CODES = (OK,) + FAILURE_OUTCOMES
+CODES = (OK, NO_RESULTS) + FAILURE_OUTCOMES
 
 
 def fetch(conn, days, user_id):
@@ -44,7 +44,7 @@ def last_ok(conn, user_id):
     rows = conn.execute(
         """
         SELECT source, city_id, max(created_at) AS last_ok FROM scrape_runs
-        WHERE outcome = 'ok' AND (%(uid)s::text IS NULL OR user_id = %(uid)s)
+        WHERE outcome IN ('ok', 'no_results') AND (%(uid)s::text IS NULL OR user_id = %(uid)s)
         GROUP BY source, city_id
         """,
         {"uid": user_id},

@@ -493,7 +493,7 @@ CREATE INDEX IF NOT EXISTS idx_logs_archive_created ON logs_archive(created_at);
 
 -- Santé des scrapers (2026-10-23) : UNE ligne par scan de ville (ancrage) Facebook / Kijiji, pour
 -- quantifier ce qui casse et alerter à seuil — voir backend/scrape_health.py. `outcome` : ok |
--- no_cards | geo_mismatch | blocked | detail_degraded | error. `alerted_at` : posé sur la ligne qui a
+-- no_results | no_cards | geo_mismatch | blocked | detail_degraded | error. `alerted_at` : posé sur la ligne qui a
 -- déclenché une alerte (délai minimal entre deux alertes, résistant aux redémarrages du bot). Jamais
 -- de titre ni d'URL d'annonce ici (dépôt public / simple suivi technique). Purge : 90 jours.
 CREATE TABLE IF NOT EXISTS scrape_runs (

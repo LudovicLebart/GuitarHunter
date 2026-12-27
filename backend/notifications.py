@@ -16,6 +16,7 @@ from typing import Optional
 
 import requests
 from config import NTFY_TOPIC, SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD
+from backend import scrape_health
 
 _module_logger = logging.getLogger(__name__)
 
@@ -363,13 +364,13 @@ class NotificationService:
             hint     : piste de réparation (`scrape_health.repair_hint`).
         """
         log = logger or _module_logger
-        title = f"⚠️ Scraper {source} en échec : {city} ({code})"
+        title = f"⚠️ Scraper {source} en échec : {city} ({scrape_health.outcome_label(code)})"
         body = (
             f"⚠️ SCRAPER EN ÉCHEC\n"
             f"{'=' * 50}\n"
             f"Source        : {source}\n"
             f"Ville         : {city}\n"
-            f"Problème      : {code}\n"
+            f"Problème      : {scrape_health.outcome_label(code)} [{code}]\n"
             f"Échecs récents: {failures}\n"
             f"Dernier succès: {last_ok or 'aucun enregistré'}\n\n"
             f"À faire : {hint}\n\n"

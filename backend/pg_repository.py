@@ -489,12 +489,14 @@ class PostgresRepository:
         return row is not None
 
     def last_ok_scrape_run(self, source, city_id):
-        """Date (texte ISO) du dernier scan `ok` de (source, ville), ou None."""
+        """Date (texte ISO) du dernier scan réussi de (source, ville), ou None. Une recherche que le site
+        déclare vide (`no_results`) est un scan réussi."""
         with self.pool.connection() as conn:
             row = conn.execute(
                 """
                 SELECT created_at FROM scrape_runs
-                WHERE user_id = %s AND source = %s AND city_id IS NOT DISTINCT FROM %s AND outcome = 'ok'
+                WHERE user_id = %s AND source = %s AND city_id IS NOT DISTINCT FROM %s
+                  AND outcome IN ('ok', 'no_results')
                 ORDER BY created_at DESC LIMIT 1
                 """,
                 (self.user_id, source, city_id),

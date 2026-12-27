@@ -12,6 +12,7 @@ from backend.leaf import notify as leaf_notify
 from backend.leaf import ai_extract, dedup, expert as leaf_expert, photo_extract, pipeline, scoring, verdict
 from backend.leaf.sources import BlockedError, autohebdo, fetch_html, kijiji_autos
 from backend.leaf.sources.detail import DetailFetcher
+from backend.scrape_health import outcome_label
 
 LOOP_TICK_S = 60                # la boucle de fond relit la config chaque minute (fréquence modifiable à chaud)
 CLEANUP_EVERY_S = 6 * 3600
@@ -441,19 +442,20 @@ class LeafHunter:
 
     def _health_alert(self, source: str, outcome: str) -> None:
         """Alerte unique au 3e échec consécutif d'une source (bloquée, en erreur ou sans carte)."""
-        if outcome in ("ok", "skipped"):          # « skipped » = réglage (aucune ville dans le rayon...), pas une panne
+        # « skipped » = réglage (aucune ville dans le rayon...), « no_results » = Facebook répond « aucune annonce » : pas des pannes.
+        if outcome in ("ok", "skipped", "no_results"):
             return
         recent = self.repo.recent_outcomes(self.user_id, source, ALERT_AFTER_FAILURES + 3)
         failing = 0
         for o in recent:
             if o == "skipped":
                 continue
-            if o == "ok":
+            if o in ("ok", "no_results"):
                 break
             failing += 1
         if failing == ALERT_AFTER_FAILURES:
             self._notify(f"Leaf : source {source} en panne", f"{ALERT_AFTER_FAILURES} passages de suite sans résultat "
-                         f"({outcome}). Vérifier le site ou le parseur.", priority="high", tags=["warning"],
+                         f"({outcome_label(outcome)}). Vérifier le site ou le parseur.", priority="high", tags=["warning"],
                          click_url=leaf_notify.leaf_link(), logger=self.log)
 
     # ------------------------------------------------------------------ commandes

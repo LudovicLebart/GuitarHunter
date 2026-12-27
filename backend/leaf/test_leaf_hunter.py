@@ -230,6 +230,13 @@ class TestHunter(unittest.TestCase):
             self.hunter.run_scan()
         self.assertEqual([t for t, _ in self.sent], ["Leaf : source kijiji en panne"])
 
+    def test_empty_facebook_search_is_not_a_failure(self):
+        self.raws = []
+        for outcome in ("blocked", "blocked", "no_results", "blocked", "blocked", "no_results", "no_results", "no_results"):
+            self.runs = [{"source": "facebook", "outcome": outcome}]
+            self.hunter.run_scan()
+        self.assertEqual([t for t, _ in self.sent if "panne" in t], [])     # « aucune annonce » coupe la série et n'alerte pas
+
     def test_facebook_city_is_resolved_only_when_the_source_is_enabled(self):
         with self.pool.connection() as conn:
             conn.execute("INSERT INTO cities (id, name, latitude, longitude, fb_location_id) VALUES "

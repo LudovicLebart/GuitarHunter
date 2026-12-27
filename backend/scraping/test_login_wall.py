@@ -1,5 +1,5 @@
 """Mur de connexion Facebook apparu APRÈS le chargement de la recherche (2026-12-26) : le scan doit
-conclure `blocked`, jamais `no_cards`. Faux navigateur, aucun réseau."""
+conclure `blocked`, jamais `no_cards`. Et sans blocage : « aucune annonce » (`no_results`) ou page illisible (`no_cards`). Faux navigateur, aucun réseau."""
 import unittest
 from unittest import mock
 
@@ -12,7 +12,8 @@ LOGIN = "https://www.facebook.com/login/?next=%2F"
 
 class FakePage:
     """Page de recherche sans carte, ou avec `cards` cartes ; `url` change quand Facebook redirige."""
-    def __init__(self, cards=0):
+    def __init__(self, cards=0, text="Résultats de recherche"):
+        self.text = text
         self.url = SEARCH
         self.cards = cards
         self.wheels = 0
@@ -32,7 +33,9 @@ class FakePage:
 
     def locator(self, selector):
         link = mock.Mock(get_attribute=lambda name: "/marketplace/item/1/")
-        return mock.Mock(all=lambda: [link] * self.cards)
+        return mock.Mock(all=lambda: [link] * self.cards, inner_text=lambda timeout=None: self.text)
+
+    def title(self): return "Facebook"
 
 
 def run_scan(page, on_goto=False, on_cookies=False, on_popup=False, on_filters=False):
@@ -97,9 +100,28 @@ class TestLoginWall(unittest.TestCase):
         self.assert_blocked(result, page)
         self.assertIn("défilement", errors)
 
-    def test_empty_search_page_stays_no_cards(self):
-        result, _, _ = run_scan(FakePage())
+    def test_facebook_says_there_is_nothing(self):
+        result, _, _ = run_scan(FakePage(text="Aucune annonce trouvée pour « Guitar » dans un rayon de 65 kilomètres"))
         self.assertFalse(result["anti_bot_blocked"])
+        self.assertEqual(scrape_health.classify_facebook(result)[0], scrape_health.NO_RESULTS)
+
+    def test_wall_wins_over_the_empty_message(self):
+        page = FakePage(text="Aucune annonce trouvée")
+        page.redirect_on_wheel = True
+        result, _, _ = run_scan(page)
+        self.assert_blocked(result, page)
+
+    def test_unreadable_page_is_no_cards(self):
+        page = FakePage()
+        page.locator = mock.Mock(side_effect=[mock.Mock(all=lambda: [])] * 3 + [RuntimeError("page fermée")])
+        result, _, _ = run_scan(page)
+        self.assertIsNone(result["error"])
+        self.assertEqual(scrape_health.classify_facebook(result)[0], scrape_health.NO_CARDS)
+
+    def test_page_without_cards_nor_message_stays_no_cards(self):
+        result, scraper, _ = run_scan(FakePage())
+        self.assertFalse(result["anti_bot_blocked"])
+        self.assertIn("Titre", " ".join(str(c.args[0]) for c in scraper.logger.warning.call_args_list))
         self.assertEqual(scrape_health.classify_facebook(result)[0], scrape_health.NO_CARDS)
 
     def test_cards_already_read_are_kept_if_the_wall_comes_late(self):

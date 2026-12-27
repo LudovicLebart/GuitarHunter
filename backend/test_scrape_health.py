@@ -49,6 +49,29 @@ class TestClassifyFacebook(unittest.TestCase):
     def test_zero_cards(self):
         self.assertEqual(sh.classify_facebook(fb(0))[0], sh.NO_CARDS)
 
+    def test_empty_search_said_by_the_site_is_not_a_failure(self):
+        scan = fb(0)
+        scan["empty_search"] = True
+        self.assertEqual(sh.classify_facebook(scan)[0], sh.NO_RESULTS)
+        self.assertNotIn(sh.NO_RESULTS, sh.FAILURE_OUTCOMES)
+        self.assertEqual(sh.should_alert([sh.NO_RESULTS] * 10), (False, None, 0))
+        scan["anti_bot_blocked"] = True                       # mis dehors : prioritaire
+        self.assertEqual(sh.classify_facebook(scan)[0], sh.BLOCKED)
+
+    def test_empty_search_text(self):
+        # Texte relevé sur Facebook le 2026-12-27, avec ses espaces insécables.
+        self.assertTrue(sh.is_empty_search_text("Aucune\u00a0annonce trouvée pour «\u00a0x\u00a0» dans un rayon de 65\u00a0kilomètres"))
+        for other in ("", None, "Se connecter à Facebook", "Résultats de recherche", "Cette page n’est pas disponible"):
+            self.assertFalse(sh.is_empty_search_text(other))
+
+    def test_alert_texts_say_which_case_it_is(self):
+        self.assertIn("mis dehors", sh.outcome_label(sh.BLOCKED))
+        self.assertIn("pas un manque d'annonces", sh.repair_hint(sh.BLOCKED, "X"))
+        self.assertEqual(set(sh.OUTCOME_LABELS), set(sh.FAILURE_OUTCOMES))
+        for code in sh.FAILURE_OUTCOMES:                      # ntfy coupe à 200 caractères
+            if code != sh.GEO_MISMATCH:
+                self.assertLessEqual(len(f"10 échec(s) récent(s). {sh.repair_hint(code, 'X')}"), 200)
+
     def test_blocked_wins_over_everything(self):
         self.assertEqual(sh.classify_facebook(fb(0, blocked=True))[0], sh.BLOCKED)
 

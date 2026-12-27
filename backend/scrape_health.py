@@ -6,15 +6,17 @@ Fonctions PURES (aucune base, aucun réseau) — l'enregistrement en base vit da
 
 Principe : un ÉCHEC signifie « le scraper est cassé », jamais « il n'y a pas d'annonce ». Un scan qui
 voit des cartes mais n'en garde aucune est `ok` (une petite ville peut n'avoir aucune nouvelle
-guitare). Cas d'école qui a motivé ce module : l'ID Facebook de Bromont pointait sur Bromont-Lamothe
+guitare), et une recherche que le site déclare vide est `no_results` : ni l'un ni l'autre n'alerte. Cas d'école qui a motivé ce module : l'ID Facebook de Bromont pointait sur Bromont-Lamothe
 (France) — 82 cartes vues, 100 % hors liste, 0 gardée, sans la moindre alerte (journal 2026-10).
 """
 import math
+import re
 import unicodedata
 from collections import Counter
 
 OK = "ok"
-NO_CARDS = "no_cards"                # 0 carte vue : page non chargée / sélecteur cassé
+NO_RESULTS = "no_results"            # 0 carte, et le site répond lui-même « aucune annonce » : PAS un échec
+NO_CARDS = "no_cards"                # 0 carte vue sans ce message : page non chargée / sélecteur cassé
 GEO_MISMATCH = "geo_mismatch"        # presque toutes les cartes hors liste : mauvaise ville recherchée
 BLOCKED = "blocked"                  # redirection login / captcha
 DETAIL_DEGRADED = "detail_degraded"  # fiches détail sans photo (gating, page dégradée)
@@ -39,13 +41,27 @@ ALERT_WINDOW_MIN_RUNS = 6    # ...(au moins 6 scans connus)...
 ALERT_FAILURE_RATIO = 0.5    # ...au moins 50 % d'échecs
 ALERT_COOLDOWN_HOURS = 6     # délai minimal entre deux alertes d'une même (source, ville)
 
+# Ce que chaque échec veut dire, en clair, dans l'alerte (« pas d'annonces » ou « mis dehors » ?).
+OUTCOME_LABELS = {
+    BLOCKED: "bot mis dehors par le site",
+    NO_CARDS: "page ouverte mais illisible",
+    GEO_MISMATCH: "mauvaise ville",
+    DETAIL_DEGRADED: "fiches sans photo",
+    ERROR: "erreur pendant le scan",
+}
+
+# Message de Facebook quand une recherche n'a aucun résultat. Français relevé le 2026-12-27 dans une session
+# connectée (« Aucune annonce trouvée pour « … » dans un rayon de 65 kilomètres ») ; le scraper est anonyme mais
+# en fr-CA. La forme anglaise n'a pas été vérifiée. Non reconnu -> `no_cards`, jamais un faux « aucune annonce ».
+_EMPTY_SEARCH = re.compile(r"\baucune annonce trouvée\b|\bno listings found\b", re.IGNORECASE)
+
 REPAIR_HINTS = {
     GEO_MISMATCH: (
         "L'ID Facebook de cette ville pointe probablement sur une autre ville (homonyme à l'étranger). "
         "Vérifier : python -m backend.scripts.list_fb_city_candidates --names \"{city}\" --try-all"
     ),
-    BLOCKED: "Le site redirige vers un login/captcha : attendre, puis vérifier l'IP du serveur (proxy) et le rythme des scans.",
-    NO_CARDS: "Aucune carte lue : la page ne charge pas ou les sélecteurs ont changé. Consulter les logs du scan.",
+    BLOCKED: "Le site met le bot dehors (connexion ou contrôle exigé) : ce n'est pas un manque d'annonces. Attendre ; si ça dure, revoir le rythme des scans.",
+    NO_CARDS: "La page s'ouvre mais aucune annonce n'y est lisible : page incomplète ou modifiée. Consulter les logs du scan.",
     DETAIL_DEGRADED: "Les fiches détail n'ont pas de photos : page dégradée (gating Facebook non authentifié ?). Consulter les logs.",
     ERROR: "Exception pendant le scan. Consulter les logs (journalctl / LogViewer) pour la trace.",
 }
@@ -61,6 +77,8 @@ def classify_facebook(scan_result, exception=None):
         return BLOCKED, "redirection login/captcha"
     cards = scan_result.get("total_cards_seen", 0) or 0
     if cards == 0:
+        if scan_result.get("empty_search"):
+            return NO_RESULTS, "le site répond : aucune annonce"
         return NO_CARDS, "0 carte vue"
     out_of_list = scan_result.get("rejected_out_of_list", 0) or 0
     no_location = scan_result.get("dropped_no_location", 0) or 0
@@ -78,6 +96,15 @@ def classify_facebook(scan_result, exception=None):
         if no_photo / len(deals) >= DETAIL_NO_PHOTO_RATIO:
             return DETAIL_DEGRADED, f"{no_photo}/{len(deals)} fiches sans photo"
     return OK, ""
+
+
+def is_empty_search_text(text):
+    """`True` si le texte de la page dit que la recherche n'a aucun résultat (espaces insécables compris)."""
+    return bool(_EMPTY_SEARCH.search(" ".join(text.split()))) if isinstance(text, str) else False
+
+
+def outcome_label(code):
+    return OUTCOME_LABELS.get(code, code)
 
 
 def region_code(label):
