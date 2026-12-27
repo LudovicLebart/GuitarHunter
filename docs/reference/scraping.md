@@ -20,7 +20,7 @@ Lire les annonces des sites sources avec Playwright et les rendre sous une forme
 | `scraping/city_finder.py`, `city_verification.py` | Recherche et **vérification** de l'ID Facebook d'une ville (v2) |
 | `scraping/kijiji/core.py`, `parser.py`, `locations.py`, `config.py` | `KijijiScraper` et sa résolution de lieux |
 | `scraping_leboncoin/core.py` | `LeboncoinScraper` : **non branché** dans le bot (voir plus bas) |
-| `backend/scrape_health.py` | Classe chaque scan (`ok`, `no_cards`, `geo_mismatch`, `blocked`, `detail_degraded`, `error`) et décide des alertes |
+| `backend/scrape_health.py` | Classe chaque scan (`ok`, `no_results`, `no_cards`, `geo_mismatch`, `blocked`, `detail_degraded`, `error`) et décide des alertes |
 | `backend/resources/kijiji_locations.json`, `city_coordinates.json` | Lieux Kijiji ; 839 municipalités québécoises avec coordonnées |
 
 ## Facebook (`FacebookScraper`)
@@ -30,7 +30,7 @@ Lire les annonces des sites sources avec Playwright et les rendre sous une forme
 
 ### Scan de recherche (`scan_marketplace`)
 1. URL `…/marketplace/<id>/search/?query=…&exact=false&sortBy=creation_time_descend` (tri par date). Le prix n'est **pas** dans l'URL : `_apply_filters` saisit min et max dans les champs de la page, en dernier. Si `sortBy` disparaît de l'URL après cela, un avertissement est journalisé.
-2. Blocage détecté si l'URL contient `/login` ou `captcha` → résultat `anti_bot_blocked`.
+2. Blocage détecté si l'URL contient `/login` ou `captcha` → résultat `anti_bot_blocked`. Recontrôlé après le chargement, la fenêtre de connexion, les filtres et un défilement sans carte (`_login_wall`, 2026-12-27). Sans carte ni blocage : `empty_search` si la page dit « Aucune annonce trouvée ».
 3. Défilement par la molette (1 000 px, 2 s) jusqu'à `max_ads × 3 + 30` cartes, ou stagnation (2 étapes sans nouvelle carte), au plus `max_scroll_iterations = 20`.
 4. Pour chaque carte : identifiant, titre, prix, lieu (`parse_listing_card`). Une carte sans lieu est abandonnée (`dropped_no_location`). Lieu hors liste de villes : rejet (`rejected_out_of_list`), sauf si le contrôle GPS peut tenter de la rattacher (voir ci-dessous). `should_skip_callback` (c'est `bot.should_skip_deal`) écarte les annonces connues au prix inchangé. Prix 0 sans « Gratuit »/« Free » : abandonnée (`dropped_no_price`).
 5. Les cartes retenues ouvrent leur **fiche détail** une par une (page neuve, jusqu'à 10 photos, description, GPS, date). Fiche non chargée : repli sur la photo de la carte. Aucune photo extraite : un rechargement puis une seconde extraction, gardée seulement si elle apporte plus de photos.
