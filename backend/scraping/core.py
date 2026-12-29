@@ -23,6 +23,7 @@ from .catchup import CatchUpTracker
 from .scroll import ScrollProgress
 from .zone import card_verdict, may_try_gps_fallback
 from backend.scrape_health import is_empty_search_text, is_near_target
+from backend.facebook_gate import FACEBOOK_GATE
 from backend.sold_markers import find_sold_marker, is_block_page_url, is_deleted_item_login_redirect
 
 class FacebookScraper:
@@ -265,6 +266,7 @@ class FacebookScraper:
     def _reload_page(self, page: Page):
         """Recharge la page courante et attend qu'elle soit stabilisée (même séquence
         que le chargement initial : fermeture popup, attente du conteneur principal, pause)."""
+        FACEBOOK_GATE.wait_turn("rechargement")
         page.reload(timeout=self.config.timeout_navigation)
         self._close_login_popup(page)
         try: page.wait_for_selector("div[role='main']", timeout=self.config.timeout_selector)
@@ -380,6 +382,7 @@ class FacebookScraper:
         if not is_block_page_url(page.url):
             return False
         self.logger.error(f"🚨 BLOCAGE ANTI-BOT DÉTECTÉ après {step} (Redirection {page.url}).")
+        FACEBOOK_GATE.report_block("recherche", self.logger)
         return True
 
     def _is_empty_search(self, page: Page):
@@ -469,6 +472,7 @@ class FacebookScraper:
         gps_pages_used = 0
         gps_rescued = 0
         empty_search = False
+        detail_blocked = False
         scan_error = None
 
         try:
@@ -489,11 +493,13 @@ class FacebookScraper:
             url = f"https://www.facebook.com/marketplace/{city_id}/search/?query={q}&exact=false&sortBy=creation_time_descend"
 
             self.logger.info(f"   ➡️ Navigation: {url}")
+            FACEBOOK_GATE.wait_turn("recherche")
             page.goto(url, timeout=self.config.timeout_navigation)
             
             # --- ANTIBOT: Check for Captcha / Login redirect ---
             if is_block_page_url(page.url):
                 self.logger.error(f"🚨 BLOCAGE ANTI-BOT DÉTECTÉ sur le scan principal (Redirection {page.url}).")
+                FACEBOOK_GATE.report_block("recherche", self.logger)
                 return self._scan_result(anti_bot_blocked=True)
 
             try: page.evaluate("document.body.style.zoom = '0.5'")
@@ -655,6 +661,7 @@ class FacebookScraper:
                 details_page = self.context.new_page()
                 fallback_details = {"description": f"Annonce Marketplace. {title}. Localisation: {location}", "imageUrls": [], "coordinates": None, "published_at_raw": None}
                 try:
+                    FACEBOOK_GATE.wait_turn("fiche")
                     details_page.goto(clean_link, timeout=self.config.timeout_navigation)
                     self._close_login_popup(details_page)
                     try: details_page.wait_for_selector("div[role='main']", timeout=10000)
@@ -663,6 +670,16 @@ class FacebookScraper:
                     time.sleep(2)
                     self.logger.debug(f"   🔎 [DIAG] URL fiche détail chargée: {details_page.url}")
 
+                    if is_deleted_item_login_redirect(details_page.url):
+                        self.logger.info(f"   ⏩ Ignoré (annonce probablement supprimée): {title} — id={fb_id}")
+                        continue
+                    if is_block_page_url(details_page.url):
+                        # Facebook ferme la porte : ne pas ouvrir les fiches suivantes. Celle-ci n'est pas gardée,
+                        # le prochain scan la retrouvera entière.
+                        self.logger.error(f"🚨 BLOCAGE ANTI-BOT DÉTECTÉ sur la fiche {fb_id} (Redirection {details_page.url}) : arrêt du scan.")
+                        FACEBOOK_GATE.report_block("fiche", self.logger)
+                        detail_blocked = True
+                        break
                     if self._is_valid_detail_page(details_page, fb_id):
                         details = self._parse_details_with_reload_retry(details_page, title, location, fb_id)
                     else:
@@ -723,6 +740,8 @@ class FacebookScraper:
 
             if cancelled:
                 return self._scan_result()
+            if listings_count and not detail_blocked and not is_block_page_url(page.url):
+                FACEBOOK_GATE.report_open()
             if not listings_count:
                 if self._login_wall(page, "le défilement"):
                     return self._scan_result(anti_bot_blocked=True)
@@ -733,7 +752,7 @@ class FacebookScraper:
         finally:
             page.close()
         self.logger.info(f"   👀 {listings_count} carte(s) chargée(s), {skipped_known} déjà connue(s).")
-        return self._scan_result(found_deals, rejected_out_of_list=rejected_out_of_list, rejected_near_target=rejected_near_target, total_cards_seen=listings_count,
+        return self._scan_result(found_deals, anti_bot_blocked=detail_blocked, rejected_out_of_list=rejected_out_of_list, rejected_near_target=rejected_near_target, total_cards_seen=listings_count,
                                   dropped_no_location=dropped_no_location, dropped_no_price=dropped_no_price, error=scan_error,
                                   skipped_known=skipped_known, stopped_caught_up=stopped_caught_up, empty_search=empty_search)
 
@@ -746,6 +765,8 @@ class FacebookScraper:
         self.last_scan_url_failure = 'probably_removed' if removed else 'blocked'
         self.logger.error(f"🚨 BLOCAGE ANTI-BOT DÉTECTÉ (Redirection {final_url}). "
                           + ("Annonce probablement supprimée." if removed else "Session compromise."))
+        if not removed:
+            FACEBOOK_GATE.report_block("scan manuel", self.logger)
         return True
 
     def scan_specific_url(self, url, on_deal_found):
@@ -757,6 +778,7 @@ class FacebookScraper:
         
         page = self.context.new_page()
         try:
+            FACEBOOK_GATE.wait_turn("scan manuel")
             page.goto(url, timeout=self.config.timeout_navigation)
             
             # --- ANTIBOT: Check for Captcha / Login redirect ---
@@ -844,6 +866,7 @@ class FacebookScraper:
             self.logger.info(f"   🔍 Vérification disponibilité: {clean_url}")
             
             # Augmentation du timeout pour la navigation
+            FACEBOOK_GATE.wait_turn("nettoyage")
             response = page.goto(clean_url, timeout=30000, wait_until="domcontentloaded")
             
             # 1. Vérification du code HTTP (si Facebook renvoie 404/410)
@@ -862,6 +885,7 @@ class FacebookScraper:
             if is_block_page_url(page.url):
                 self.logger.warning(f"   ⚠️ Blocage détecté (annonce vérifiée: {clean_url} → redirigée vers: {page.url}) - disponibilité indéterminée, annonce conservée.")
                 self.last_check_blocked = True
+                FACEBOOK_GATE.report_block("nettoyage", self.logger)
                 return True
             if "/marketplace/item/" not in page.url:
                 self.logger.info(f"   🚫 Redirection détectée (URL actuelle: {page.url}) - Annonce supprimée.")

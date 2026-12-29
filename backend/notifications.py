@@ -391,6 +391,7 @@ class NotificationService:
         "gatekeeper_failed": "🛡️⚠️ Le Portier IA (Tier 1) a échoué sur cette annonce (panne/latence Qwen-TokenRouter) — rien n'a été analysé ni stocké. Réessaie dans quelques minutes.",
         "analysis_failed": "🧠⚠️ L'Analyste IA (Tier 2) a échoué sur cette annonce — l'analyse n'a pas été enregistrée (le prix, lui, est à jour). Réessaie dans quelques minutes.",
         "blocked": "🔒 Facebook demande de se connecter : le bot n'a pas pu voir l'annonce. Ton lien n'est pas en cause, réessaie plus tard.",
+        "busy": "⏳ Un autre scan Facebook était en cours depuis plus de 5 minutes : réessaie dans quelques minutes.",
         "probably_removed": "❓ Annonce probablement supprimée : Facebook renvoie vers l'accueil de Marketplace au lieu de la fiche.",
         "url_refused": "🚫 Adresse refusée : seules les annonces Facebook Marketplace et Kijiji (https) peuvent être scannées.",
     }

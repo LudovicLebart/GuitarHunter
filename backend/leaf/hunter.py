@@ -68,6 +68,7 @@ def collect_sources(scan: Dict[str, Any], fetch: Callable[[str], str] = fetch_ht
                      "duration_ms": int((time.time() - t0) * 1000)})
     if "facebook" in scan["sources"]:
         from backend.leaf.sources import facebook
+        from backend.facebook_gate import FACEBOOK_GATE
         acquired = True
         if browser_guard:
             acquired = browser_guard.acquire(timeout=BROWSER_WAIT_S)     # jamais d'attente illimitée : Kijiji/AutoHebdo sont déjà lus
@@ -75,9 +76,18 @@ def collect_sources(scan: Dict[str, Any], fetch: Callable[[str], str] = fetch_ht
             runs.append({"source": "facebook", "outcome": "skipped", "cards_seen": 0, "duration_ms": 0,
                          "detail": "navigateurs occupés par les scans de guitares"})
         else:
+            turn = False
             try:
-                found, run = facebook.collect_facebook(scan, logger, should_skip=should_skip, stop_event=stop_event)
+                turn = FACEBOOK_GATE.acquire(timeout=BROWSER_WAIT_S)     # une seule session Facebook à la fois, avec les guitares
+                pause = FACEBOOK_GATE.scan_pause_left()
+                if not turn or pause:
+                    found, run = [], {"source": "facebook", "outcome": "skipped", "cards_seen": 0, "duration_ms": 0,
+                                      "detail": "pause après un blocage de Facebook" if pause else "un autre scan Facebook est en cours"}
+                else:
+                    found, run = facebook.collect_facebook(scan, logger, should_skip=should_skip, stop_event=stop_event)
             finally:
+                if turn:
+                    FACEBOOK_GATE.release()
                 if browser_guard:
                     browser_guard.release()
             raws += found

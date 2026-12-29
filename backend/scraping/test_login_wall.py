@@ -10,6 +10,10 @@ SEARCH = "https://www.facebook.com/marketplace/1/search/?query=guitar&sortBy=cre
 LOGIN = "https://www.facebook.com/login/?next=%2F"
 
 
+def tearDownModule():
+    core.FACEBOOK_GATE.__init__()     # état partagé par tout le processus : ne pas laisser une « pause » aux tests suivants
+
+
 class FakePage:
     """Page de recherche sans carte, ou avec `cards` cartes ; `url` change quand Facebook redirige."""
     def __init__(self, cards=0, text="Résultats de recherche"):

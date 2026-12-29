@@ -11,6 +11,7 @@ import threading
 import unittest
 from unittest.mock import MagicMock, patch
 
+from backend.facebook_gate import CLEANUP_INTERVAL_S, FACEBOOK_GATE
 from backend.bot import GuitarHunterBot
 from backend.scraping.utils import calculate_distance
 
@@ -1079,6 +1080,26 @@ class TestCheckListingsAvailability(unittest.TestCase):
         self.bot.repo.mark_deal_as_sold.assert_called_once()
 
     @patch("backend.bot.time.sleep")
+    def test_facebook_un_seul_blocage_arrete_et_pages_espacees(self, sleep):
+        FACEBOOK_GATE.__init__()
+        self.addCleanup(FACEBOOK_GATE.__init__)
+        scraper = _FakeAvailabilityScraper([(True, False, True, False), (True, False, False, True), (True, False, True, False)])
+        self.assertEqual(self.bot._check_listings_availability(scraper, self.listings[:3], facebook=True), 0)
+        self.assertEqual(len(scraper._results), 1)                       # la 3e fiche n'est jamais ouverte
+        self.assertEqual(sleep.call_args_list[0].args[0], CLEANUP_INTERVAL_S)
+        self.assertTrue(FACEBOOK_GATE.acquire(timeout=0))                # le tour est rendu même après un blocage
+        self.assertEqual(FACEBOOK_GATE.pick_for_cleanup(self.listings[:2]), [])
+
+    @patch("backend.bot.time.sleep")
+    def test_facebook_nettoyage_s_arrete_si_un_scan_vient_d_etre_bloque(self, _sleep):
+        FACEBOOK_GATE.__init__()
+        self.addCleanup(FACEBOOK_GATE.__init__)
+        FACEBOOK_GATE.report_block("recherche", MagicMock())
+        scraper = _FakeAvailabilityScraper([(True, False, True, False)])
+        self.bot._check_listings_availability(scraper, self.listings[:1], facebook=True)
+        self.assertEqual(len(scraper._results), 1)
+
+    @patch("backend.bot.time.sleep")
     def test_blocages_repetes_arretent_le_nettoyage_sans_rien_marquer(self, _sleep):
         scraper = MagicMock(last_check_blocked=True)
         scraper.check_listing_availability.return_value = True
@@ -1086,6 +1107,41 @@ class TestCheckListingsAvailability(unittest.TestCase):
         self.assertEqual(n, 0)
         self.assertEqual(scraper.check_listing_availability.call_count, 3)
         self.bot.repo.mark_deal_as_sold.assert_not_called()
+
+
+class TestFacebookScanPause(unittest.TestCase):
+    """2026-12-29 : après un blocage, un scan automatique n'ouvre rien ; sinon il rend toujours son tour."""
+
+    def _scan(self, result=None):
+        bot = _make_bot()
+        bot.repo, bot._record_scrape_health = MagicMock(), MagicMock()
+        bot._is_stop_requested = MagicMock(return_value=False)
+        bot._dispatch_analysis_batch, bot._purge_scrape_runs_safely = MagicMock(), MagicMock()
+        bot._fb_scans_done, bot.stop_event, bot.scan_stop_event = {}, None, None
+        bot._build_city_display_names = MagicMock(return_value={})
+        cities = [{"id": "1", "name": "Granby", "latitude": 45.4, "longitude": -72.7},
+                  {"id": "2", "name": "Paris", "latitude": 48.8, "longitude": 2.3}]
+        with patch("backend.bot.FacebookScraper") as scraper_cls, patch("backend.bot.time.sleep"):
+            scraper_cls.return_value.scan_marketplace.side_effect = result
+            bot._run_facebook_scan({"distance": 10}, cities)
+        return scraper_cls
+
+    def setUp(self):
+        FACEBOOK_GATE.__init__()
+        self.addCleanup(FACEBOOK_GATE.__init__)
+
+    def test_en_pause_aucune_session(self):
+        FACEBOOK_GATE.report_block("nettoyage", MagicMock())
+        self._scan().assert_not_called()
+        self.assertTrue(FACEBOOK_GATE.acquire(timeout=0))
+
+    def test_blocage_sur_une_ville_les_autres_attendent(self):
+        def blocked(*_a, **_k):
+            FACEBOOK_GATE.report_block("recherche", MagicMock())
+            return {"deals": [], "error": None, "anti_bot_blocked": True, "rejected_out_of_list": 0, "total_cards_seen": 0,
+                    "dropped_no_location": 0, "dropped_no_price": 0}
+        self.assertEqual(self._scan(blocked).call_count, 1)
+        self.assertTrue(FACEBOOK_GATE.acquire(timeout=0))
 
 
 class _FakeAvailabilityScraper:

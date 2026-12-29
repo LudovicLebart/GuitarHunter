@@ -2,6 +2,7 @@ import time
 import re
 import unicodedata
 import threading
+from math import ceil
 import random
 import logging
 import requests
@@ -36,7 +37,11 @@ from backend.deal_mapping import GATEKEEPER_FIELD_TO_COLUMN
 from backend.services import ConfigManager
 from backend.notifications import NotificationService
 from backend import scrape_health
+from backend.facebook_gate import CLEANUP_INTERVAL_S, FACEBOOK_GATE, TURN_TIMEOUT_S
 from backend.taxonomy import matches_active_search_family, routing_classification
+
+_CLEANUP_TURN = threading.Lock()     # un seul compte à la fois vérifie ses annonces en vente (voir _perform_cleanup)
+
 
 class GuitarHunterBot:
     # Seuil de similarité (Jaccard sur les tokens du titre) au-delà duquel une annonce
@@ -838,7 +843,17 @@ class GuitarHunterBot:
             found_deals = []
             if self._browser_semaphore:
                 self._browser_semaphore.acquire()
+            turn = FACEBOOK_GATE.acquire(TURN_TIMEOUT_S)     # une seule session Facebook à la fois, tous comptes confondus
             try:
+                if not turn:
+                    self.logger.error("❌ Scan Facebook abandonné : une autre session Facebook n'a pas rendu son tour en 30 min (navigateur figé ?).")
+                    self._record_scrape_health("facebook", city_data, scan_config.get('search_query'), scrape_health.ERROR,
+                                               "tour Facebook occupé depuis 30 min")
+                    break
+                pause = FACEBOOK_GATE.scan_pause_left()
+                if pause:
+                    self.logger.info(f"⏸️ Facebook en pause encore {ceil(pause / 60)} min après un blocage : recherche reportée au prochain scan.")
+                    break
                 temp_scraper = FacebookScraper({}, {}, config=ScraperConfig(catchup_known_run=self.FACEBOOK_CATCHUP_KNOWN_RUN),
                                                logger=self.logger)
                 temp_scraper.city_mapping = {city_norm_name: city_id}
@@ -961,6 +976,8 @@ class GuitarHunterBot:
                 finally:
                     temp_scraper.close_session()
             finally:
+                if turn:
+                    FACEBOOK_GATE.release()
                 if self._browser_semaphore:
                     self._browser_semaphore.release()
 
@@ -1288,8 +1305,14 @@ class GuitarHunterBot:
                 if not self.offline_mode:
                     self.set_status('idle', task_name='scanning_url')
                 return
+        is_kijiji = (urlparse(url.strip()).hostname or "").lower().endswith("kijiji.ca")
+        # Scan demandé par l'utilisateur : attend son tour, mais n'est jamais retenu par la pause après un blocage.
+        facebook_turn = False if is_kijiji else FACEBOOK_GATE.acquire(timeout=300)
         try:
-            is_kijiji = (urlparse(url.strip()).hostname or "").lower().endswith("kijiji.ca")
+            if not is_kijiji and not facebook_turn:
+                self.logger.error("❌ Scan URL abandonné : un autre scan Facebook est en cours depuis plus de 5 min.")
+                NotificationService.notify_scan_url_finished(url, user_email=self._user_email, logger=self.logger, outcome="busy")
+                return
             source = "Kijiji" if is_kijiji else "Facebook"
             temp_scraper = KijijiScraper(logger=self.logger) if is_kijiji else FacebookScraper({}, {}, logger=self.logger)
             # Coordonnées des villes configurées, pour nearest_configured_city() — même
@@ -1342,6 +1365,8 @@ class GuitarHunterBot:
                 except Exception as e:
                     self.logger.warning(f"Erreur lors de la fermeture du scraper temporaire URL : {e}")
         finally:
+            if facebook_turn:
+                FACEBOOK_GATE.release()
             if self._browser_semaphore:
                 self._browser_semaphore.release()
             if not self.offline_mode:
@@ -1353,8 +1378,10 @@ class GuitarHunterBot:
         threading.Thread(target=self._perform_cleanup, daemon=True).start()
 
     def _perform_cleanup(self):
-        with self.cleanup_lock:
-            self.is_cleaning = True
+        # `_CLEANUP_TURN` : un compte à la fois. Le nettoyage Facebook, espacé, dure jusqu'à 25 min ; tous les comptes
+        # le lancent à la même heure et occuperaient sinon tous les emplacements de navigateur.
+        self.is_cleaning = True
+        with self.cleanup_lock, _CLEANUP_TURN:
             if not self.offline_mode: self.set_status('cleaning', task_name='cleaning')
 
             if self._browser_semaphore:
@@ -1374,7 +1401,12 @@ class GuitarHunterBot:
                         f"({len(fb_listings)} Facebook, {len(kijiji_listings)} Kijiji)."
                     )
                     deleted_count = 0
-                    deleted_count += self._check_listings_availability(FacebookScraper({}, {}, logger=self.logger), fb_listings)
+                    pause = FACEBOOK_GATE.cleanup_pause_left()
+                    fb_due = [] if pause else FACEBOOK_GATE.pick_for_cleanup(fb_listings)
+                    self.logger.info(f"Facebook : {len(fb_due)} annonce(s) à vérifier à ce passage sur {len(fb_listings)}"
+                                     + (f" (pause après un blocage, encore {ceil(pause / 3600)} h)." if pause else "."))
+                    if fb_due:
+                        deleted_count += self._check_listings_availability(FacebookScraper({}, {}, logger=self.logger), fb_due, facebook=True)
                     deleted_count += self._check_listings_availability(KijijiScraper(logger=self.logger), kijiji_listings)
                     self.logger.info(f"Nettoyage terminé. {deleted_count} annonces supprimées.")
                 except Exception as e:
@@ -1385,10 +1417,13 @@ class GuitarHunterBot:
                 self.is_cleaning = False
                 if not self.offline_mode: self.set_status('idle', task_name='cleaning')
 
-    def _check_listings_availability(self, scraper, listings):
+    def _check_listings_availability(self, scraper, listings, facebook=False):
         """Vérifie chaque annonce de `listings` via `scraper.check_listing_availability()`,
         marque vendue si indisponible. Ferme toujours `scraper` avant de retourner. Retourne
-        le nombre d'annonces marquées vendues."""
+        le nombre d'annonces marquées vendues. `facebook=True` : pages espacées, tour rendu entre deux pages
+        (un scan qui attend passe devant), arrêt dès le premier blocage."""
+        max_blocks = 1 if facebook else 3
+        delay = CLEANUP_INTERVAL_S if facebook else 0.5
         deleted_count = 0
         consecutive_blocks = 0
         suspects, loaded, aborted = [], 0, False
@@ -1398,19 +1433,30 @@ class GuitarHunterBot:
                     self.logger.info("🛑 Nettoyage interrompu.")
                     aborted = True
                     break
-                available = scraper.check_listing_availability(item['url'])
+                turn = facebook and FACEBOOK_GATE.acquire(TURN_TIMEOUT_S)
+                try:
+                    if facebook and (not turn or FACEBOOK_GATE.cleanup_pause_left()):
+                        self.logger.warning("⏸️ Nettoyage Facebook arrêté : " + ("Facebook vient de bloquer un scan." if turn else "tour Facebook occupé depuis 30 min."))
+                        aborted = True
+                        break
+                    available = scraper.check_listing_availability(item['url'])
+                finally:
+                    if turn:
+                        FACEBOOK_GATE.release()
+                if facebook:     # même bloquée : une fiche toujours refusée ne doit pas revenir en tête à chaque passage
+                    FACEBOOK_GATE.mark_checked(item['url'])
                 # Redirection « annonce supprimée » (Facebook anonyme) : mise de côté, décidée en fin de passe.
                 # Ne compte ni comme blocage ni comme remise à zéro du compteur.
                 if getattr(scraper, 'last_check_suspect', False) is True:
                     suspects.append(item)
-                    time.sleep(0.5)
+                    time.sleep(delay)
                     continue
                 if getattr(scraper, 'last_check_loaded', False) is True:
                     loaded += 1
                 if getattr(scraper, 'last_check_blocked', False):
                     consecutive_blocks += 1
-                    if consecutive_blocks >= 3:
-                        self.logger.warning("⚠️ Blocage anti-bot répété pendant le nettoyage : arrêt, annonces conservées.")
+                    if consecutive_blocks >= max_blocks:
+                        self.logger.warning("⚠️ Blocage anti-bot pendant le nettoyage : arrêt, annonces conservées.")
                         aborted = True
                         break
                 else:
@@ -1419,7 +1465,7 @@ class GuitarHunterBot:
                     self.logger.info(f"   📉 Marquage de l'annonce {item['id']} comme VENDUE.")
                     self.repo.mark_deal_as_sold(item['id'], 'Annonce indisponible ou vendue (détecté par le bot)')
                     deleted_count += 1
-                time.sleep(0.5)
+                time.sleep(delay)
             if suspects:
                 self.logger.info(f"Nettoyage : {loaded} fiche(s) chargée(s) normalement, {len(suspects)} suppression(s) probable(s).")
                 # Garde-fou : tout redirigé (IP dégradée) ressemblerait à des suppressions en masse. On ne marque que si
@@ -1684,7 +1730,10 @@ class GuitarHunterBot:
 
         if self._browser_semaphore:
             self._browser_semaphore.acquire()
+        turn = FACEBOOK_GATE.acquire(timeout=300)
         try:
+            if not turn:
+                raise RuntimeError("Facebook est occupé par un autre scan depuis plus de 5 min : réessaie plus tard.")
             temp_scraper = FacebookScraper({}, {}, logger=self.logger)
             try:
                 # CityFinder v2 (2026-10-23) VÉRIFIE l'ID avant de le rendre (sonde du fil de la ville) :
@@ -1699,6 +1748,8 @@ class GuitarHunterBot:
             finally:
                 temp_scraper.close_session()
         finally:
+            if turn:
+                FACEBOOK_GATE.release()
             if self._browser_semaphore:
                 self._browser_semaphore.release()
 
