@@ -737,7 +737,19 @@ class FacebookScraper:
                                   dropped_no_location=dropped_no_location, dropped_no_price=dropped_no_price, error=scan_error,
                                   skipped_known=skipped_known, stopped_caught_up=stopped_caught_up, empty_search=empty_search)
 
+    def _scan_url_blocked(self, final_url):
+        """True si `final_url` est une page de blocage ; note alors dans `last_scan_url_failure` la raison lue
+        par bot.py::scan_specific_url : `blocked`, ou `probably_removed` (redirection « annonce supprimée »)."""
+        if not is_block_page_url(final_url):
+            return False
+        removed = is_deleted_item_login_redirect(final_url)
+        self.last_scan_url_failure = 'probably_removed' if removed else 'blocked'
+        self.logger.error(f"🚨 BLOCAGE ANTI-BOT DÉTECTÉ (Redirection {final_url}). "
+                          + ("Annonce probablement supprimée." if removed else "Session compromise."))
+        return True
+
     def scan_specific_url(self, url, on_deal_found):
+        self.last_scan_url_failure = None
         self._ensure_session()
         
         self.logger.info(f"\n🔗 Scan URL: {url}")
@@ -747,16 +759,17 @@ class FacebookScraper:
         try:
             page.goto(url, timeout=self.config.timeout_navigation)
             
+            # --- ANTIBOT: Check for Captcha / Login redirect ---
+            # AVANT l'extraction de l'ID (2026-12-29) : un lien /share/ renvoyé vers la connexion n'a son ID
+            # qu'encodé dans `next`, et le blocage passait pour un « ID introuvable ».
+            if self._scan_url_blocked(page.url):
+                return
+
             if not fb_id:
                 fb_id = ListingParser.extract_facebook_id(page.url)
             
             if not fb_id:
-                self.logger.error("❌ ID introuvable.")
-                return
-
-            # --- ANTIBOT: Check for Captcha / Login redirect ---
-            if is_block_page_url(page.url):
-                self.logger.error(f"🚨 BLOCAGE ANTI-BOT DÉTECTÉ (Redirection {page.url}). Session compromise.")
+                self.logger.error(f"❌ ID introuvable (URL finale : {page.url}).")
                 return
 
             self._close_login_popup(page)
@@ -766,6 +779,8 @@ class FacebookScraper:
             time.sleep(2)
             self.logger.debug(f"   🔎 [DIAG] URL fiche détail chargée: {page.url}")
 
+            if self._scan_url_blocked(page.url):   # connexion apparue après le chargement
+                return
             if not self._is_valid_detail_page(page, fb_id):
                 self.logger.error(f"❌ Fiche détail non chargée correctement pour {url} — annonce ignorée.")
                 return

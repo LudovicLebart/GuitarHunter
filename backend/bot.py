@@ -1326,6 +1326,8 @@ class GuitarHunterBot:
                     scan_result["outcome"] = self.handle_deal_found(listing_data, is_manual_scan=True, source=source)
                     scan_result["listing_data"] = listing_data
                 temp_scraper.scan_specific_url(url, handle_manual_deal)
+                if "outcome" not in scan_result and not is_kijiji:
+                    scan_result["outcome"] = temp_scraper.last_scan_url_failure
                 try:
                     NotificationService.notify_scan_url_finished(
                         url, user_email=self._user_email, logger=self.logger,

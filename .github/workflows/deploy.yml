@@ -100,6 +100,7 @@ jobs:
             backend.scraping.test_catchup \
             backend.scraping.test_scroll \
             backend.scraping.test_login_wall \
+            backend.scraping.test_scan_url_block \
             backend.test_pricing \
             backend.scripts.test_repair_fb_city_ids \
             backend.api.test_fiches_api \

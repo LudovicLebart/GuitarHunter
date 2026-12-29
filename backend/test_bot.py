@@ -587,6 +587,14 @@ class TestScanSpecificUrl(unittest.TestCase):
         mock_fb.scan_specific_url.assert_called_once()
 
     @patch("backend.bot.NotificationService")
+    @patch("backend.bot.FacebookScraper")
+    def test_facebook_block_reported_to_user(self, mock_fb_cls, mock_notif):
+        """2026-12-29 : la raison notée par le scraper arrive dans le courriel (plus « URL invalide ou bloquée »)."""
+        mock_fb_cls.return_value.last_scan_url_failure = "blocked"
+        self.bot.scan_specific_url("https://www.facebook.com/share/abc123/")
+        self.assertEqual(mock_notif.notify_scan_url_finished.call_args.kwargs["outcome"], "blocked")
+
+    @patch("backend.bot.NotificationService")
     @patch("backend.bot.KijijiScraper")
     @patch("backend.bot.FacebookScraper")
     def test_kijiji_url_uses_kijiji_scraper(self, mock_fb_cls, mock_kj_cls, _mock_notif):
