@@ -3,6 +3,7 @@
 Tables : `vehicle_deals`, `user_vehicle_matches`, `vehicle_price_history` (voir `backend/api/schema.sql`). Ne touche à
 AUCUNE table guitare. Le logger est passé par l'appelant (piège du logger : seul `bot.{uid8}` est visible dans l'app)."""
 import logging
+from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional
 
 from psycopg.types.json import Jsonb
@@ -14,7 +15,8 @@ _ANALYSIS_KEYS = ("battery_score", "winter_fit", "equipment", "risk_flags", "men
                   "detail_unavailable", "price_fit", "ai", "ai_stale", "photos", "verdict_reasons")
 # `analysis.expert` (niveau 3) n'est jamais produit par le passage : il est CONSERVÉ d'un passage à l'autre ; `analysis.ai` aussi
 # tant que le passage n'en fournit pas de nouvelle (IA éteinte, plafond atteint).
-_PRESERVED_ANALYSIS = ("ai", "expert", "photos")
+# `note` et `availability` sont écrites à part (`note_refresh.py`, `availability.py`), jamais par un passage.
+_PRESERVED_ANALYSIS = ("ai", "expert", "photos", "note", "availability")
 
 
 def listing_to_row(listing: Dict[str, Any]) -> Dict[str, Any]:
@@ -243,3 +245,42 @@ class LeafRepository:
             rows = conn.execute("SELECT id, title, year, trim, km, vin, latitude, longitude, price, location, first_seen_at, duplicate_of "
                                 "FROM vehicle_deals WHERE status = 'active'").fetchall()
         return [{**r, "price": float(r["price"]) if r["price"] is not None else None, "city": r["location"]} for r in rows]
+
+    # ------------------------------------------------------------------ note et disponibilité
+
+    def active_rows(self) -> List[Dict[str, Any]]:
+        """Toutes les annonces actives, complètes, pour recalculer leurs notes (`note_refresh.refresh_notes`)."""
+        with self.pool.connection() as conn:
+            return conn.execute("SELECT * FROM vehicle_deals WHERE status = 'active' ORDER BY id").fetchall()
+
+    def _merge_analysis(self, deal_id: str, key: str, value: Dict[str, Any]) -> None:
+        """Écrit UNE clé de `analysis`. `timestamp` ne bouge pas : ce n'est pas un changement de l'annonce."""
+        with self.pool.connection() as conn:
+            conn.execute("UPDATE vehicle_deals SET analysis = COALESCE(analysis, '{}'::jsonb) || jsonb_build_object(%s::text, %s::jsonb) "
+                         "WHERE id = %s", (key, Jsonb(value), deal_id))
+
+    def store_note(self, deal_id: str, note: Dict[str, Any]) -> None:
+        self._merge_analysis(deal_id, "note", note)
+
+    def store_availability(self, deal_id: str, state: str) -> None:
+        """Résultat et date de la dernière vérification de la page (`online`, `gone`, `unknown`, `blocked`)."""
+        self._merge_analysis(deal_id, "availability", {"state": state, "at": datetime.now(timezone.utc).isoformat()})
+
+    def availability_rows(self, user_id: str, source: str) -> List[Dict[str, Any]]:
+        """Annonces actives d'une source que l'utilisateur voit (ni écartées par ses filtres, ni rejetées à la main), avec leur note et la date
+        de leur dernière vérification."""
+        with self.pool.connection() as conn:
+            return conn.execute(
+                "SELECT d.id, d.link, d.last_seen_at, d.analysis->'note'->>'group' AS note_group, "
+                "(d.analysis->'note'->>'score')::int AS note_score, (d.analysis->'availability'->>'at')::timestamptz AS checked_at "
+                "FROM vehicle_deals d JOIN user_vehicle_matches m ON m.deal_id = d.id AND m.user_id = %s AND NOT m.withdrawn "
+                "LEFT JOIN user_vehicle_state s ON s.deal_id = d.id AND s.user_id = m.user_id "
+                "WHERE d.status = 'active' AND d.source = %s AND COALESCE(s.is_rejected, false) = false ORDER BY d.id",
+                (user_id, source)).fetchall()
+
+    def count_facebook_checks(self, hours: int = 24) -> int:
+        """Pages Facebook ouvertes pour une vérification depuis `hours` heures, tous comptes confondus (Facebook ne voit qu'un serveur)."""
+        with self.pool.connection() as conn:
+            row = conn.execute("SELECT count(*) AS n FROM vehicle_deals WHERE source = 'facebook' AND "
+                               "(analysis->'availability'->>'at')::timestamptz >= now() - make_interval(hours => %s)", (hours,)).fetchone()
+        return int(row["n"])

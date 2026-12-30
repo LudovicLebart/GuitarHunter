@@ -49,18 +49,55 @@ def _scan_config(scan: Dict[str, Any], location: str, max_ads: int) -> Dict[str,
             "max_price": scan["max_price"], "max_ads": max_ads}
 
 
-def _make_scraper(city_id: str, location: str, logger: logging.Logger, coords: Optional[Dict[str, float]] = None):
-    from backend.scraping.core import FacebookScraper          # import tardif : Playwright seulement si la source est activée
+def _scraper_class():
+    """Scraper des guitares, avec deux différences propres à Leaf : le tri par ville est laissé au pipeline (GPS), et la fiche ouverte est lue en
+    entier (`facebook_page.read_page` : texte non coupé, kilométrage, type de vendeur). Import tardif : Playwright seulement si nécessaire."""
+    from backend.leaf.sources.facebook_page import read_page
+    from backend.scraping.core import FacebookScraper
 
     class LeafFacebookScraper(FacebookScraper):
-        def is_city_allowed(self, city_name):                   # le tri par distance est fait par le pipeline (GPS)
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.pages: Dict[str, Dict[str, Any]] = {}          # {id Facebook: champs lus dans la fiche}
+            self.last_page: Optional[Dict[str, Any]] = None     # champs lus à la dernière vérification de disponibilité
+
+        def is_city_allowed(self, city_name):
             return True
 
-    scraper = LeafFacebookScraper({}, {}, logger=logger)
+        def _read(self, page, short) -> Dict[str, Any]:
+            try:
+                return read_page(page.content(), short, page.locator("div[role='main']").first.inner_text(timeout=self.config.timeout_selector))
+            except Exception as e:                              # le texte coupé reste utilisable : jamais une raison de perdre l'annonce
+                self.logger.debug(f"[Leaf] Fiche Facebook non lue en entier : {e}")
+                return {}
+
+        def _parse_details_with_reload_retry(self, page, title, location, fb_id):
+            details = super()._parse_details_with_reload_retry(page, title, location, fb_id)
+            extra = self._read(page, details.get("description"))
+            self.pages[str(fb_id)] = extra
+            return {**details, "description": extra.get("description") or details.get("description")}
+
+        def check_listing_availability(self, url):
+            self.last_page = None
+            return super().check_listing_availability(url)
+
+        def _on_available_page(self, page):
+            short = page.locator('meta[property="og:description"]').first.get_attribute("content", timeout=self.config.timeout_selector)
+            self.last_page = self._read(page, short) or None
+    return LeafFacebookScraper
+
+
+def _make_scraper(city_id: str, location: str, logger: logging.Logger, coords: Optional[Dict[str, float]] = None):
+    scraper = _scraper_class()({}, {}, logger=logger)
     scraper.city_mapping = {location: city_id}
     if coords:        # force la géolocalisation du navigateur sur la ville cherchée (sinon : résultats selon l'IP du serveur)
         scraper.city_coordinates = {location: {"lat": coords["latitude"], "lng": coords["longitude"]}}
     return scraper
+
+
+def make_checker(logger: logging.Logger):
+    """Scraper pour vérifier des annonces connues (aucune ville nécessaire)."""
+    return _scraper_class()({}, {}, logger=logger)
 
 
 def collect_facebook(scan: Dict[str, Any], logger: Optional[logging.Logger] = None,
@@ -86,6 +123,9 @@ def collect_facebook(scan: Dict[str, Any], logger: Optional[logging.Logger] = No
         result = scraper.scan_marketplace(_scan_config(scan, location, max_ads), should_skip, stop_event=stop_event, allow_catchup=False)
         outcome, detail = classify_facebook(result)
         raws = [r for r in (deal_to_raw(d) for d in (result.get("deals") or [])) if r]
+        for r in raws:                                          # champs de véhicule lus dans la fiche, quand elle les donne
+            page = getattr(scraper, "pages", {}).get(r["source_id"]) or {}
+            r["km"], r["seller_type"] = page.get("km"), page.get("seller_type")
         return raws, {"source": SOURCE, "outcome": outcome, "detail": detail or None,
                       "cards_seen": result.get("total_cards_seen", 0) or 0, "duration_ms": int((time.time() - t0) * 1000)}
     except Exception as e:

@@ -10,89 +10,20 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from backend.leaf import config as leaf_config
 from backend.leaf import notify as leaf_notify
 from backend.leaf import ai_extract, dedup, expert as leaf_expert, photo_extract, pipeline, scoring, verdict
-from backend.leaf.sources import BlockedError, autohebdo, fetch_html, kijiji_autos
+from backend.leaf.availability import AvailabilityChecker
+from backend.leaf.collect import collect_sources
+from backend.leaf.note_refresh import refresh_notes
+from backend.leaf.settings import SETTINGS
 from backend.leaf.sources.detail import DetailFetcher
 from backend.scrape_health import outcome_label
 
-LOOP_TICK_S = 60                # la boucle de fond relit la config chaque minute (fréquence modifiable à chaud)
-CLEANUP_EVERY_S = 6 * 3600
-STALE_DAYS = 14                 # une annonce non revue depuis 14 jours (sources saines) est marquée vendue
-ALERT_AFTER_FAILURES = 3        # alerte santé : au 3e échec consécutif d'une source (une fois par série)
-MAX_INDIVIDUAL_NOTIFICATIONS = 5
-
-
-BROWSER_WAIT_S = 120            # attente maximale d'un emplacement de navigateur (les scans de guitares peuvent durer)
-
-
-def collect_sources(scan: Dict[str, Any], fetch: Callable[[str], str] = fetch_html, logger: Optional[logging.Logger] = None,
-                    browser_guard: Optional[Any] = None, should_skip: Optional[Callable[[str, Any], bool]] = None,
-                    stop_event: Optional[Any] = None) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """(annonces brutes, passages par source). Résultat d'une source : ok | no_cards | blocked | error | skipped.
-    `browser_guard` (sémaphore du bot, facultatif) limite les navigateurs ouverts en même temps (Facebook seulement)."""
-    raws: List[Dict[str, Any]] = []
-    runs: List[Dict[str, Any]] = []
-    if "kijiji" in scan["sources"]:
-        t0, found, outcome, detail = time.time(), [], "ok", None
-        for page in range(1, scan["pages"] + 1):
-            try:
-                got = kijiji_autos.parse_search_page(fetch(kijiji_autos.build_search_url(page, scan["min_price"], scan["max_price"])))
-            except BlockedError as e:
-                outcome, detail = "blocked", str(e)
-                break
-            except Exception as e:
-                outcome, detail = "error", f"page {page} : {e}"
-                break
-            found += got
-            if not got:
-                break
-        if outcome == "ok" and not found:
-            outcome = "no_cards"
-        raws += found
-        runs.append({"source": "kijiji", "outcome": outcome, "detail": detail, "cards_seen": len(found),
-                     "duration_ms": int((time.time() - t0) * 1000)})
-    if "autohebdo" in scan["sources"]:
-        t0, found, outcome, detail = time.time(), [], "ok", None
-        for year in scan["years"]:
-            try:
-                found += autohebdo.parse_results_page(fetch(autohebdo.build_search_url(year)), year)
-            except BlockedError as e:
-                outcome, detail = "blocked", str(e)
-                break
-            except Exception as e:
-                outcome, detail = "error", f"{year} : {e}"
-                break
-        if outcome == "ok" and not found:
-            outcome = "no_cards"
-        raws += found
-        runs.append({"source": "autohebdo", "outcome": outcome, "detail": detail, "cards_seen": len(found),
-                     "duration_ms": int((time.time() - t0) * 1000)})
-    if "facebook" in scan["sources"]:
-        from backend.leaf.sources import facebook
-        from backend.facebook_gate import FACEBOOK_GATE
-        acquired = True
-        if browser_guard:
-            acquired = browser_guard.acquire(timeout=BROWSER_WAIT_S)     # jamais d'attente illimitée : Kijiji/AutoHebdo sont déjà lus
-        if not acquired:
-            runs.append({"source": "facebook", "outcome": "skipped", "cards_seen": 0, "duration_ms": 0,
-                         "detail": "navigateurs occupés par les scans de guitares"})
-        else:
-            turn = False
-            try:
-                turn = FACEBOOK_GATE.acquire(timeout=BROWSER_WAIT_S)     # une seule session Facebook à la fois, avec les guitares
-                pause = FACEBOOK_GATE.scan_pause_left()
-                if not turn or pause:
-                    found, run = [], {"source": "facebook", "outcome": "skipped", "cards_seen": 0, "duration_ms": 0,
-                                      "detail": "pause après un blocage de Facebook" if pause else "un autre scan Facebook est en cours"}
-                else:
-                    found, run = facebook.collect_facebook(scan, logger, should_skip=should_skip, stop_event=stop_event)
-            finally:
-                if turn:
-                    FACEBOOK_GATE.release()
-                if browser_guard:
-                    browser_guard.release()
-            raws += found
-            runs.append(run)
-    return raws, runs
+_PACE = SETTINGS["rythme"]
+LOOP_TICK_S = _PACE["boucle_s"]                                  # la boucle de fond relit la config à ce rythme (fréquence modifiable à chaud)
+CLEANUP_EVERY_S = _PACE["nettoyage_h"] * 3600
+STALE_DAYS = SETTINGS["disponibilite"]["ancien_apres_jours"]     # une annonce non revue depuis (sources saines) est marquée vendue
+STALE_DAYS_FACEBOOK = SETTINGS["disponibilite"]["ancien_apres_jours_facebook"]
+ALERT_AFTER_FAILURES = _PACE["alerte_apres_echecs"]              # alerte santé : au Ne échec consécutif d'une source (une fois par série)
+MAX_INDIVIDUAL_NOTIFICATIONS = _PACE["notifications_individuelles_max"]
 
 
 class _AnyStop:
@@ -109,7 +40,7 @@ _LOCKS_GUARD = threading.Lock()
 _EXPERT_LOCKS: Dict[str, threading.Lock] = {}     # un verrou PAR UTILISATEUR autour de « vérifier le plafond + appeler l'Expert »
 _BACKGROUND: Dict[str, Tuple[threading.Thread, threading.Event]] = {}   # une seule boucle de fond par utilisateur
 _CURRENT: Dict[str, "LeafHunter"] = {}          # hunter COURANT de chaque utilisateur (remplacé quand le watchdog reconstruit le bot)
-RETRY_AFTER_NONE_S = 600                        # passage manqué (verrou pris, erreur) : nouvel essai dans 10 min, pas à la période suivante
+RETRY_AFTER_NONE_S = _PACE["nouvel_essai_s"]    # passage manqué (verrou pris, erreur) : nouvel essai bientôt, pas à la période suivante
 
 
 def stop_background(user_id: str) -> None:
@@ -161,7 +92,7 @@ class LeafHunter:
                  detail_fetcher_factory: Optional[Callable[[], Any]] = None,
                  notifier: Callable[..., bool] = leaf_notify.send, browser_guard: Optional[Any] = None,
                  stop_events: Tuple[Any, ...] = (), analyzer: Optional[Any] = None, ai: Optional[Any] = None,
-                 photo_uploader: Optional[Callable[[List[str], str], Any]] = None):
+                 photo_uploader: Optional[Callable[[List[str], str], Any]] = None, checker: Optional[AvailabilityChecker] = None):
         self.repo, self.user_id = repo, user_id
         self.log = logger or logging.getLogger(__name__)
         if ai is None and analyzer is not None:
@@ -175,6 +106,7 @@ class LeafHunter:
             scan, logger=self.log, browser_guard=browser_guard, stop_event=self._stop,
             should_skip=lambda fb_id, price: self.repo.known_unchanged(self.user_id, f"leaf_facebook_{fb_id}", price)))
         self._detail_factory = detail_fetcher_factory or DetailFetcher
+        self._checker = checker or AvailabilityChecker(repo, user_id, self.log, browser_guard, self._stop)
         self._notify = notifier
         self._lock = _lock_for(user_id)    # anti-chevauchement (boucle de fond + commande manuelle, même verrou)
 
@@ -252,7 +184,14 @@ class LeafHunter:
         withdrawn = self.repo.mark_withdrawn(self.user_id, seen_but_excluded)
         if withdrawn:
             self.log.info(f"[Leaf] {withdrawn} annonce(s) déjà stockée(s) ne passent plus vos filtres : retirée(s) de votre vue.")
-        stats = {"read": len(raws), "kept": len(result["kept"]), "rejected": len(result["rejected"]),
+        healthy = [r["source"] for r in runs if r["outcome"] == "ok"]
+        try:
+            sold = self._checker.check_sites(healthy, {r["id"] for r in raws if r.get("id")})
+        except Exception as e:                                           # une vérification en échec ne doit pas faire perdre le passage ni ses notifications
+            self.log.error(f"[Leaf] Vérification des annonces disparues interrompue : {e}", exc_info=True)
+            sold = 0
+        refresh_notes(self.repo, self.log)
+        stats = {"read": len(raws), "sold": sold, "kept": len(result["kept"]), "rejected": len(result["rejected"]),
                  "ignored": len(result["ignored"]), "new": sum(1 for e in events if e[0] == "new"),
                  "price_drops": sum(1 for e in events if e[0] == "price_drop")}
         self.log.info(f"[Leaf] {stats['read']} annonces lues : {stats['kept']} retenues ({stats['new']} nouvelles, "
@@ -471,20 +410,41 @@ class LeafHunter:
     # ------------------------------------------------------------------ commandes
 
     def cleanup(self) -> int:
-        """Marque « vendues » les annonces non revues depuis STALE_DAYS — SEULEMENT si le dernier passage de chaque
-        source activée a répondu `ok` (une source bloquée ou en panne ne prouve rien sur les annonces)."""
+        """Annonces qui ne sont plus à vendre. 1) Facebook : visite de quelques pages (`availability.py`), et relecture de leur texte complet.
+        2) Vieillissement : « vendue » si non revue depuis STALE_DAYS, SEULEMENT si le dernier passage de chaque source activée a répondu `ok`
+        (une source bloquée ou en panne ne prouve rien sur les annonces)."""
         if not leaf_config.server_enabled():
             return 0
-        for source in self.config()["scan"]["sources"]:
+        sources = self.config()["scan"]["sources"]
+        gone = self._check_facebook() if "facebook" in sources else 0
+        for source in sources:
             if source == "facebook":     # n'entre ni dans le balayage (20 annonces lues) ni dans sa condition
                 continue
             last = self.repo.recent_outcomes(self.user_id, source, 1)
             if not last or last[0] != "ok":
                 self.log.info(f"[Leaf] Nettoyage reporté : la source {source} n'a pas répondu normalement au dernier passage.")
-                return 0
-        n = self.repo.mark_stale_sold(STALE_DAYS)
+                return gone
+        n = self.repo.mark_stale_sold(STALE_DAYS, STALE_DAYS_FACEBOOK)
         self.log.info(f"[Leaf] Nettoyage : {n} annonce(s) non revues depuis {STALE_DAYS} jours marquée(s) vendues.")
-        return n
+        return gone + n
+
+    def _check_facebook(self) -> int:
+        """Vérification des fiches Facebook ; un texte plus complet que celui stocké fait refaire règles, scores et note. Ne lève jamais."""
+        try:
+            result = self._checker.check_facebook()
+            for deal_id, page in result["texts"].items():
+                row = self.repo.get_visible_vehicle(self.user_id, deal_id)
+                if row and (len(page.get("description") or "") > len(row["description"] or "") or (row["km"] is None and page.get("km"))):
+                    with self._lock:
+                        dropped = self._reread(row, page)[1]
+                    if dropped:
+                        self.log.info(f"[Leaf] Annonce {deal_id[-12:]} : son texte complet la sort de vos filtres ({dropped}).")
+            if result["pages"]:
+                refresh_notes(self.repo, self.log)
+            return result["gone"]
+        except Exception as e:
+            self.log.error(f"[Leaf] Vérification Facebook interrompue : {e}", exc_info=True)
+            return 0
 
     # ------------------------------------------------------------------ boucle de fond
 
@@ -508,14 +468,26 @@ class LeafHunter:
         règles, scores et verdict avec le code ACTUEL, et refait l'analyse IA (nouvel appel, dans le plafond). Utile quand les règles ont
         été améliorées ou que le vendeur a modifié son annonce. Échec CLAIR si la fiche est illisible ou si l'annonce ne passe plus les
         règles (elle est alors retirée de la vue de l'utilisateur, avec la raison)."""
-        cfg = self.config()
-        scan = cfg["scan"]
         row = self.repo.get_visible_vehicle(self.user_id, deal_id)
         if row is None:
             raise RuntimeError("Annonce introuvable.")
+        listing, dropped = self._reread(row, force_ai=True)
+        if dropped:
+            raise RuntimeError(f"Après relecture, l'annonce ne passe plus les règles ({dropped}) : retirée de votre liste.")
+        refresh_notes(self.repo, self.log)
+        self.log.info(f"[Leaf] Ré-analyse terminée ({deal_id[-12:]}) : verdict {listing.get('verdict')}.")
+        return listing
+
+    def _reread(self, row: Dict[str, Any], page: Optional[Dict[str, Any]] = None, force_ai: bool = False
+                ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+        """(annonce recalculée et stockée, None), ou (None, raison) si elle ne passe plus les filtres : elle est alors retirée de la vue.
+        `page` : champs tout juste lus sur la fiche (texte complet, km, vendeur), prioritaires sur ceux de la base."""
+        cfg, page, deal_id = self.config(), page or {}, row["id"]
+        scan = cfg["scan"]
         raw = {"id": row["id"], "source": row["source"], "source_id": row["source_id"], "url": row["link"], "title": row["title"],
-               "description": row["description"], "price": float(row["price"]) if row["price"] is not None else None, "year": row["year"],
-               "km": row["km"], "trim": row["trim"], "vin": row["vin"], "seller_type": row["seller_type"], "city": row["location"],
+               "description": page.get("description") or row["description"], "price": float(row["price"]) if row["price"] is not None else None,
+               "year": row["year"], "km": page.get("km") or row["km"], "trim": row["trim"], "vin": row["vin"],
+               "seller_type": page.get("seller_type") or row["seller_type"], "city": row["location"],
                "latitude": row["latitude"], "longitude": row["longitude"], "image_urls": list(row["image_urls"] or []), "model": "leaf"}
         if row["source"] == "facebook":                                  # pas de relecture sans navigateur : on garde le texte stocké
             raw["detail_fetched"], raw["year_optional"] = True, True
@@ -524,22 +496,19 @@ class LeafHunter:
         result = pipeline.evaluate_listings([raw], criteria, detail_fetcher=fetcher, home=scan["home"])
         if not result["kept"]:
             dropped = (result["rejected"] or result["ignored"])[0]
-            reason = ", ".join(dropped.get("reject_reasons") or [dropped.get("ignored_reason") or "?"])
             self.repo.mark_withdrawn(self.user_id, [deal_id])
-            raise RuntimeError(f"Après relecture, l'annonce ne passe plus les règles ({reason}) : retirée de votre liste.")
-        listing = result["kept"][0]
+            return None, ", ".join(dropped.get("reject_reasons") or [dropped.get("ignored_reason") or "?"])
+        listing = {**result["kept"][0], "duplicate_of": row["duplicate_of"]}
         if listing.get("detail_unavailable"):
             raise RuntimeError("La fiche de l'annonce est illisible pour le moment (site bloqué ?) : réessayez plus tard.")
         fit = scoring.price_fit(listing, self.repo.comparables())
         if fit:
             listing["price_fit"] = fit
         acfg = {**cfg["analysis"], "prompts": cfg["prompts"]}
-        budget = self._ai_budget(acfg)
-        listing = self._enrich(listing, acfg, budget, force_ai=True)
+        listing = self._enrich(listing, acfg, self._ai_budget(acfg), force_ai=force_ai)
         self.repo.upsert_listing(listing)
         self.repo.record_match(self.user_id, deal_id)                    # lève un retrait antérieur : l'annonce repasse les règles
-        self.log.info(f"[Leaf] Ré-analyse terminée ({deal_id[-12:]}) : verdict {listing.get('verdict')}.")
-        return listing
+        return listing, None
 
     def _expert_photos(self, listing: Dict[str, Any], acfg: Dict[str, Any]) -> Tuple[list, list]:
         """Photos jointes à l'Expert : les captures retenues par le tri (`analysis.photos.selected`) et la première photo, au plus 4, en haute

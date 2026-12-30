@@ -4,11 +4,14 @@ CANDIDAT_FORT, A_VERIFIER, BATTERIE_DOUTEUSE, TROP_CHER, INCOMPLET. (HORS_CRITER
 n'est jamais stockée.) Ce verdict est un tri pour l'utilisateur, pas une décision : il dit pourquoi (`reasons`)."""
 from typing import Any, Dict, List
 
-SOH_DOUBTFUL_BELOW = 85.0
-BARS_DOUBTFUL_AT_OR_BELOW = 9          # jauge de capacité du tableau de bord : 9 barres ou moins sur 12 = batterie nettement dégradée
-SOH_STRONG_FROM = 88.0
-TOO_EXPENSIVE_PCT = 15.0            # prix supérieur de 15 % ou plus au prix de marché estimé
-CHEAP_ENOUGH_PCT = 5.0              # prix au plus 5 % au-dessus du marché pour un « candidat fort »
+from backend.leaf.settings import SETTINGS
+
+_RULE = SETTINGS["verdict"]                                       # valeurs : `leaf_settings.json`, jamais ici
+SOH_DOUBTFUL_BELOW = _RULE["sante_douteuse_sous"]
+BARS_DOUBTFUL_AT_OR_BELOW = _RULE["barres_douteuses_max"]          # jauge de capacité du tableau de bord : batterie nettement dégradée
+SOH_STRONG_FROM = _RULE["sante_forte_des"]
+TOO_EXPENSIVE_PCT = _RULE["trop_cher_pct"]                         # au-dessus du prix de marché estimé
+CHEAP_ENOUGH_PCT = _RULE["prix_correct_pct"]                       # au plus au-dessus du marché pour un « candidat fort »
 
 LABELS = {
     "CANDIDAT_FORT": "Candidat fort",

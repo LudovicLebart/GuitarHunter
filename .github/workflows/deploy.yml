@@ -97,6 +97,9 @@ jobs:
             backend.leaf.test_leaf_photos \
             backend.leaf.test_leaf_expert \
             backend.leaf.test_leaf_config_parity \
+            backend.leaf.test_leaf_note \
+            backend.leaf.test_leaf_note_db \
+            backend.leaf.test_leaf_availability \
             backend.scraping.test_catchup \
             backend.scraping.test_scroll \
             backend.scraping.test_login_wall \

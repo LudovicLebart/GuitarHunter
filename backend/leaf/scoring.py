@@ -5,26 +5,23 @@ Hypothèses (paramétrables ici, sources : EPA pour l'autonomie nominale, AVEQ/C
 """
 from typing import Any, Dict, List, Optional, Sequence
 
-NOMINAL_RANGE_KM = {24: 135, 30: 172, 40: 241}
-COLD_FACTOR_MILD = 0.75    # -15 °C
-COLD_FACTOR_SEVERE = 0.55  # -25 °C
-SOH_REPLACED_LOW, SOH_REPLACED_HIGH = 95.0, 100.0   # batterie remplacée annoncée, preuve à confirmer
-SOH_ASSUMED_LOW, SOH_ASSUMED_HIGH = 75.0, 90.0   # quand le SOH est inconnu : fourchette, jamais une valeur
-DEFAULT_DAILY_KM = 50
-DEFAULT_MARGIN = 1.5
+from backend.leaf.settings import SETTINGS
+
+_BATTERY, _SCORES = SETTINGS["batterie"], SETTINGS["scores"]           # valeurs : `leaf_settings.json`, jamais ici
+NOMINAL_RANGE_KM = {int(k): v for k, v in _BATTERY["autonomie_neuve_km"].items()}
+COLD_FACTOR_MILD = _BATTERY["facteur_froid_doux"]          # -15 °C
+COLD_FACTOR_SEVERE = _BATTERY["facteur_grand_froid"]       # -25 °C
+SOH_REPLACED_LOW, SOH_REPLACED_HIGH = _SCORES["sante_supposee_remplacee"]   # batterie remplacée annoncée, preuve à confirmer
+SOH_ASSUMED_LOW, SOH_ASSUMED_HIGH = _SCORES["sante_supposee"]   # quand le SOH est inconnu : fourchette, jamais une valeur
+DEFAULT_DAILY_KM = SETTINGS["note"]["besoin"]["trajet_km"]
+DEFAULT_MARGIN = _SCORES["marge_hiver"]
 
 
 def battery_score(soh_pct: Optional[float]) -> Optional[int]:
     """Barème déterministe. SOH inconnu -> None (« à mesurer avec LeafSpy »), jamais estimé."""
     if soh_pct is None:
         return None
-    if soh_pct >= 90:
-        return 10
-    if soh_pct >= 85:
-        return 8
-    if soh_pct >= 80:
-        return 5
-    return 2
+    return next((points for floor, points in _SCORES["bareme_batterie"] if soh_pct >= floor), _SCORES["bareme_batterie_sinon"])
 
 
 def winter_fit(listing: Dict[str, Any], daily_km: float = DEFAULT_DAILY_KM,
@@ -54,16 +51,13 @@ def winter_fit(listing: Dict[str, Any], daily_km: float = DEFAULT_DAILY_KM,
 
 
 def equipment_score(listing: Dict[str, Any]) -> Dict[str, Any]:
-    """Score /10 : pompe à chaleur 4, pneus d'hiver 3, sièges chauffants 2, volant chauffant 1.
+    """Score /10 : pompe à chaleur, pneus d'hiver, sièges chauffants, volant chauffant (points dans les réglages).
     Pompe à chaleur déduite du trim SV/SL = comptée mais marquée « inferred » (à confirmer)."""
     m = listing.get("mentions") or {}
     heat_stated = bool(m.get("heat_pump"))
-    heat_inferred = (not heat_stated) and listing.get("trim") in ("SV", "SL")
-    points = 0
-    points += 4 if (heat_stated or heat_inferred) else 0
-    points += 3 if m.get("winter_tires") else 0
-    points += 2 if m.get("heated_seats") else 0
-    points += 1 if m.get("heated_wheel") else 0
+    heat_inferred = (not heat_stated) and listing.get("trim") in SETTINGS["note"]["equipement"]["versions_mieux_equipees"]
+    has = {**m, "heat_pump": heat_stated or heat_inferred}
+    points = sum(value for key, value in _SCORES["equipement"].items() if has.get(key))
     return {"score": points, "heat_pump_inferred": heat_inferred}
 
 
@@ -102,7 +96,7 @@ def _solve3(a: List[List[float]], b: List[float]) -> Optional[List[float]]:
 
 
 def price_fit(listing: Dict[str, Any], comparables: Sequence[Dict[str, Any]],
-              min_comparables: int = 15) -> Optional[Dict[str, Any]]:
+              min_comparables: int = _SCORES["comparables_min"]) -> Optional[Dict[str, Any]]:
     """Écart du prix à une régression prix ~ année + km sur NOS annonces vues. None sous le seuil de
     comparables (« marché insuffisant ») : on n'invente pas un prix de marché."""
     rows = [(c["year"], c["km"], c["price"]) for c in comparables

@@ -5,7 +5,9 @@ drapeau, jamais un rejet.
 """
 from typing import Any, Dict, List, Optional, Tuple
 
-DEFAULT_SOH_MIN_REJECT = 80.0
+from backend.leaf.settings import SETTINGS
+
+DEFAULT_SOH_MIN_REJECT = SETTINGS["portier"]["sante_min"]
 
 
 def gatekeeper_rules(listing: Dict[str, Any], soh_min_reject: float = DEFAULT_SOH_MIN_REJECT

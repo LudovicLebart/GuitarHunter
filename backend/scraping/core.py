@@ -853,6 +853,9 @@ class FacebookScraper:
         finally:
             page.close()
 
+    def _on_available_page(self, page):
+        """Appelé quand une fiche vérifiée est toujours en ligne, avant de la fermer. Rien par défaut ; Leaf y relit le texte."""
+
     def check_listing_availability(self, url):
         self._ensure_session()
         self.last_check_blocked = False
@@ -975,6 +978,7 @@ class FacebookScraper:
             if found_marker:
                 self.logger.info(f"   🚫 Marqueur d'indisponibilité trouvé: '{found_marker}'")
                 return False
+            self._on_available_page(page)
 
         except Exception as e:
             self.availability_errors = getattr(self, 'availability_errors', 0) + 1

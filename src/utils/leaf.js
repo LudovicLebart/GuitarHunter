@@ -77,6 +77,7 @@ const VERDICT_RANK = { CANDIDAT_FORT: 0, A_VERIFIER: 1, INCOMPLET: 2, TROP_CHER:
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : (v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null));
 const time = (v) => { const t = Date.parse(v || ''); return Number.isFinite(t) ? t : null; };
 export const SORTS = {
+    note: { label: 'Note (meilleures d\'abord)', key: (d) => num(d.analysis?.note?.score), dir: 'desc', then: 'price' },
     price: { label: 'Prix', key: (d) => num(d.price), dir: 'asc' },
     km: { label: 'Kilométrage', key: (d) => num(d.km), dir: 'asc' },
     year: { label: 'Année', key: (d) => num(d.year), dir: 'desc' },

@@ -287,7 +287,7 @@ class TestFacebookSource(unittest.TestCase):
 
     def test_busy_browsers_skip_facebook_without_losing_other_sources(self):
         import threading
-        from backend.leaf import hunter
+        from backend.leaf import collect as hunter
         guard = threading.Semaphore(1)
         guard.acquire()                                                    # tous les navigateurs sont pris
         with mock.patch.object(hunter, "BROWSER_WAIT_S", 0.05):

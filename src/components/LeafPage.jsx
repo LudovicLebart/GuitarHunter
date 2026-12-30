@@ -4,20 +4,23 @@ import { fetchLeafConfig, fetchLeafDeal, fetchLeafDeals, fetchLeafRuns, saveLeaf
 import ImageGallery from './ImageGallery';
 import LeafSettings from './LeafSettings';
 import LeafPrompts from './LeafPrompts';
+import { NoteBadge, NotePanel, NoteReason } from './LeafNote';
 import {
     CHECKLIST_ITEMS, SORTS, SORT_KEYS, WINTER_LABELS, checklistProgress, duplicateCounts, filterAndSortDeals, hiddenDuplicateIds, flagLabel, formatKm, formatPrice, leafDealHref,
     aiFactLines, expertView, formatPrice as fmtPrice, leafImages, photoFactLines, priceTrend, questionsText, verdictInfo, winterRange, winterVerdict,
 } from '../utils/leaf';
+import { flagsBesideNote, noteOf, splitExcluded } from '../utils/leafNote';
 
 // Page Leaf Hunter (`#leaf`, `#leaf/<id>`, voir hooks/useLeafRoute.js) : liste triable des Leaf d'occasion retenues par le bot,
 // et fiche d'une annonce (drapeaux, historique de prix, notes, checklist d'inspection). `api` est injectable (affichage sans serveur).
 
 const LIST_PREFS_KEY = 'leaf.listPrefs';
+const PREFS_VERSION = 2;         // 2 : tri par note par défaut (l'ancien tri enregistré était presque toujours le défaut « prix », jamais choisi)
 const readListPrefs = () => {
-    const defaults = { sort: 'price', reverse: false, favoritesOnly: false, showDuplicates: false };
+    const defaults = { version: PREFS_VERSION, sort: 'note', reverse: false, favoritesOnly: false, showDuplicates: false };
     try {
         const saved = JSON.parse(window.localStorage.getItem(LIST_PREFS_KEY) || '{}');
-        return { sort: SORT_KEYS.includes(saved.sort) ? saved.sort : defaults.sort, reverse: saved.reverse === true, favoritesOnly: saved.favoritesOnly === true,
+        return { version: PREFS_VERSION, sort: saved.version === PREFS_VERSION && SORT_KEYS.includes(saved.sort) ? saved.sort : defaults.sort, reverse: saved.reverse === true, favoritesOnly: saved.favoritesOnly === true,
             showDuplicates: saved.showDuplicates === true };
     } catch { return defaults; }
 };
@@ -75,8 +78,12 @@ const DealRow = ({ deal, onToggle, duplicates = 0 }) => (
                 {deal.duplicate_of ? ' · doublon probable' : ''}
                 {duplicates > 0 ? <span className="text-sky-300" title="Annonces semblables (même titre, même prix, même endroit) masquées"> · +{duplicates} doublon{duplicates > 1 ? 's' : ''} masqué{duplicates > 1 ? 's' : ''}</span> : null}
             </div>
-            <div className="flex flex-wrap gap-1.5"><VerdictBadge code={deal.verdict} reasons={deal.analysis?.verdict_reasons} /><WinterBadge analysis={deal.analysis} /></div>
-            <Flags flags={deal.flags} />
+            <div className="flex flex-wrap gap-1.5">
+                {noteOf(deal) ? <NoteBadge deal={deal} /> : <VerdictBadge code={deal.verdict} reasons={deal.analysis?.verdict_reasons} />}
+                <WinterBadge analysis={deal.analysis} />
+            </div>
+            <NoteReason deal={deal} />
+            <Flags flags={flagsBesideNote(deal)} />
         </div>
         <div className="flex flex-col gap-1.5">
             <button onClick={() => onToggle(deal, { isFavorite: !deal.is_favorite })} title="Favori" aria-pressed={deal.is_favorite}
@@ -130,6 +137,8 @@ const LeafList = ({ api, cities }) => {
     const shown = useMemo(() => filterAndSortDeals(state.deals, { favoritesOnly, query, sort, reverse, hideDuplicates: !showDuplicates }), [state.deals, favoritesOnly, query, sort, reverse, showDuplicates]);
     const dupCounts = useMemo(() => duplicateCounts(state.deals), [state.deals]);
     const hiddenCount = useMemo(() => hiddenDuplicateIds(state.deals).size, [state.deals]);
+    const { kept, excluded } = useMemo(() => splitExcluded(shown), [shown]);
+    const renderRow = (d) => <DealRow key={d.id} deal={d} onToggle={onToggle} duplicates={showDuplicates ? 0 : (dupCounts[d.id] || 0)} />;
     const lastRun = state.runs[0];
 
     return (
@@ -172,7 +181,18 @@ const LeafList = ({ api, cities }) => {
             {state.error && <Message tone="error">{String(state.error.message || state.error)}</Message>}
             {state.loading ? <Message>Chargement…</Message>
                 : shown.length === 0 ? <Message>{state.deals.length ? 'Aucune annonce ne correspond.' : 'Aucune annonce pour le moment : le prochain passage du bot les ajoutera.'}</Message>
-                    : <ul className="space-y-3">{shown.map((d) => <DealRow key={d.id} deal={d} onToggle={onToggle} duplicates={showDuplicates ? 0 : (dupCounts[d.id] || 0)} />)}</ul>}
+                    : (
+                        <>
+                            {kept.length === 0 && <Message>Toutes les annonces trouvées sont écartées : les raisons sont ci-dessous.</Message>}
+                            <ul className="space-y-3">{kept.map(renderRow)}</ul>
+                            {excluded.length > 0 && (
+                                <details className="space-y-3">
+                                    <summary className="cursor-pointer text-sm font-bold text-slate-300">Écartées ({excluded.length}) : panne, batterie faible ou trop chère</summary>
+                                    <ul className="mt-3 space-y-3">{excluded.map(renderRow)}</ul>
+                                </details>
+                            )}
+                        </>
+                    )}
         </div>
     );
 };
@@ -250,8 +270,8 @@ const LeafDetail = ({ id, api }) => {
                     <span className="text-emerald-300 font-black text-lg">{formatPrice(d.price)}</span>
                 </div>
                 <p className="text-sm text-slate-300">{formatKm(d.km)} · {d.location || 'lieu ?'}{d.seller_type ? ` · vendeur : ${d.seller_type === 'delr' ? 'commerçant' : d.seller_type === 'ownr' ? 'particulier' : d.seller_type}` : ''}</p>
-                <div className="flex flex-wrap gap-1.5"><VerdictBadge code={d.verdict} reasons={d.analysis?.verdict_reasons} /><WinterBadge analysis={d.analysis} /></div>
-                {d.analysis?.verdict_reasons?.length > 0 && <p className="text-xs text-slate-400">Verdict calculé par le code : {d.analysis.verdict_reasons.join(' · ')}.</p>}
+                <div className="flex flex-wrap gap-1.5">{!noteOf(d) && <VerdictBadge code={d.verdict} reasons={d.analysis?.verdict_reasons} />}<WinterBadge analysis={d.analysis} /></div>
+                {!noteOf(d) && d.analysis?.verdict_reasons?.length > 0 && <p className="text-xs text-slate-400">Verdict calculé par le code : {d.analysis.verdict_reasons.join(' · ')}.</p>}
                 <div className="text-xs text-slate-400 space-y-0.5">
                     <p>Batterie : {d.battery_kwh_low ? (d.battery_kwh_low === d.battery_kwh_high ? `${d.battery_kwh_low} kWh` : `${d.battery_kwh_low} ou ${d.battery_kwh_high} kWh`) : 'inconnue'}
                         {d.battery_source === 'inferred' ? ' (déduite de l\'année)' : ''}</p>
@@ -259,7 +279,7 @@ const LeafDetail = ({ id, api }) => {
                     {equipment && <p>Équipement d'hiver : {equipment.score}/10{equipment.heat_pump_inferred ? ' (pompe à chaleur déduite de la version, à confirmer)' : ''}</p>}
                     {trend && <p>Prix : {formatPrice(trend.first)} → {formatPrice(trend.last)} ({trend.delta < 0 ? '' : '+'}{formatPrice(trend.delta)})</p>}
                 </div>
-                <Flags flags={d.flags} />
+                <Flags flags={flagsBesideNote(d)} />
                 {reState.error && <p className="text-sm text-rose-300">{reState.error}</p>}
                 {reState.done && !reState.error && <p className="text-sm text-emerald-300">Ré-analyse terminée : fiche relue et verdict recalculé.</p>}
                 {d.link && <a href={d.link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-sm font-bold text-blue-400 hover:text-blue-300"><ExternalLink size={14} /> Voir l'annonce</a>}
@@ -274,6 +294,8 @@ const LeafDetail = ({ id, api }) => {
                         className={`px-3 py-1.5 rounded-xl border text-sm font-bold ${d.is_rejected ? 'bg-rose-500/20 border-rose-500/40 text-rose-300' : 'bg-slate-800 border-slate-700 text-slate-300'}`}><ThumbsDown size={14} className="inline -mt-0.5" /> {d.is_rejected ? 'Rejetée' : 'Pas intéressé'}</button>
                 </div>
             </div>
+
+            <NotePanel deal={d} />
 
             {photos.length > 0 && (
                 // Même galerie que les guitares (ImageGallery) : photos moyennes à l'écran, HAUTE résolution en plein écran.

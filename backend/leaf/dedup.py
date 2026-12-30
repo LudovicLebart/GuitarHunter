@@ -7,11 +7,13 @@ jamais à jeter l'annonce (les concessionnaires publient sur plusieurs sites, l'
 from typing import Any, Dict
 
 from backend.leaf.geo import calculate_distance
+from backend.leaf.settings import SETTINGS
 
-KM_TOLERANCE = 0.01          # ±1 %
-MAX_DISTANCE_KM = 10.0
-NO_KM_DISTANCE_KM = 1.0      # sans kilométrage (Facebook) : même endroit, à 1 km près
-PRICE_TOLERANCE = 0.01       # sans kilométrage : même prix, à 1 % près
+_RULE = SETTINGS["doublons"]
+KM_TOLERANCE = _RULE["ecart_km"]
+MAX_DISTANCE_KM = _RULE["distance_max_km"]
+NO_KM_DISTANCE_KM = _RULE["distance_sans_km"]      # sans kilométrage (Facebook) : même endroit
+PRICE_TOLERANCE = _RULE["ecart_prix"]              # sans kilométrage : même prix
 
 
 def _norm_title(title) -> str:

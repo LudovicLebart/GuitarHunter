@@ -99,12 +99,12 @@ def extract_soh(text: Optional[str]) -> Optional[Tuple[float, str]]:
 
 
 def extract_capacity_bars(text: Optional[str]) -> Optional[Tuple[int, str]]:
-    """(barres sur 12, preuve) : « 11/12 barres », « 10 sur 12 barres », « 6 barres sur 12 », « 6 barres / 12 », et « ÉTAT DE LA BATTERIE 7/12 »
-    (le mot « barres » est absent : c'est le mot « batterie » juste avant qui donne le sens ; « 12/12 mois » n'est pas une jauge)."""
-    m = re.search(r"\b(\d{1,2})\s*(?:/|sur)\s*12\s*barres?|\b(\d{1,2})\s*barres?\s*(?:/|sur)\s*12\b"
-                  r"|batterie[^0-9]{0,40}\b(\d{1,2})\s*/\s*12\b(?!\s*(?:mois|m\b|ans?\b))", normalize_text(text))
+    """(barres sur 12, preuve) : « 11/12 barres », « 10 sur 12 barres », « 6 barres / 12 », « ÉTAT DE LA BATTERIE 7/12 », « autonomie 100 km 7/12 ».
+    Les formes reconnues sont dans `leaf_settings.json` (« 12/12 mois » et une date n'y sont pas des jauges)."""
+    from backend.leaf.settings import SETTINGS, first_match
+    m = first_match(SETTINGS["textes"]["barres"], normalize_text(text))
     if m:
-        bars = int(m.group(1) or m.group(2) or m.group(3))
+        bars = int(m.group(1))
         if 1 <= bars <= 12:
             return bars, m.group(0)
     return None
@@ -131,10 +131,10 @@ def accident_flags(text: Optional[str]) -> List[str]:
 
 _MENTIONS = {
     "heat_pump": r"pompe a chaleur|heat pump",
-    "winter_tires": r"pneus? (?:d'?)?hiver|winter tires?",
+    "winter_tires": r"pneus? (?:d ?'? ?)?hiver|winter tires?",
     "chademo": r"chademo|charge rapide|recharge rapide",
     "charging_cable": r"cable (?:de )?(?:charge|recharge)|chargeur (?:portable|220|240|120|110)|evse",
-    "heated_seats": r"sieges? chauffants?|bancs? chauffants?|heated seats?",
+    "heated_seats": r"(?:sieges?|bancs?)(?: (?:avant|arriere|av|arr|av/arr|et))* chauffants?|heated seats?",
     "heated_wheel": r"volant chauffant|heated (?:steering )?wheel",
     "carfax": r"carfax",
     "battery_replaced": r"batterie\s+(?!12\s*v)(?:(?!12\s*v)\S+\s+){0,3}?(?:neuve|remplacee|changee)"
