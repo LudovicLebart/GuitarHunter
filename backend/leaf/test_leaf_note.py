@@ -27,9 +27,13 @@ class TestSettings(unittest.TestCase):
         def walk(node):
             if isinstance(node, dict):
                 for k, v in node.items():
-                    if k in ("texte", "titre", "barres", "autonomie", "autonomie_hiver", "batterie_changee_pour", "commercant") and isinstance(v, list):
-                        yield from v
-                    elif k.startswith("cle_") or k == "km_visible":
+                    if k in ("texte", "titre", "barres", "autonomie", "autonomie_hiver", "batterie_changee_pour", "commercant", "sauf_avant", "sauf_apres", "versions",
+                             "sante", "titre_vendue") and isinstance(v, list):
+                        yield from (x for x in v if isinstance(x, str))
+                        yield from walk([x for x in v if isinstance(x, dict)])
+                    elif k in ("mentions", "mots_alerte", "negation") and isinstance(v, dict):
+                        yield from (x for name, x in v.items() if isinstance(x, str) and name != "_aide")
+                    elif k.startswith("cle_") or k in ("km_visible", "motif", "capacites_connues"):
                         yield v
                     else:
                         yield from walk(v)
@@ -37,13 +41,13 @@ class TestSettings(unittest.TestCase):
                 for v in node:
                     yield from walk(v)
         patterns = list(walk(SETTINGS))
-        self.assertGreater(len(patterns), 30)
+        self.assertGreater(len(patterns), 80)
         for p in patterns:
             re.compile(p)
 
     def test_text_patterns_are_written_without_accents(self):
         for rule in SETTINGS["exclusions"] + SETTINGS["penalites"]:
-            for p in rule.get("texte", []) + rule.get("titre", []):
+            for p in [x if isinstance(x, str) else x["motif"] for x in rule.get("texte", []) + rule.get("titre", [])]:
                 self.assertEqual(p.lower().encode("ascii", "ignore").decode(), p.lower(), p)      # le texte comparé n'a ni accents ni majuscules
 
     def test_hypotheses_go_from_careful_to_favourable(self):
@@ -205,6 +209,55 @@ class TestTwins(unittest.TestCase):
         text = "Garage Zébulon Automobile vous présente cette Leaf"
         self.assertEqual(twins.find_twins([L("a", description=text, km=100000), L("b", description=text, km=140000)]), {})
         self.assertEqual(set(twins.find_twins([L("a", description=text, km=100000), L("b", description=text)])), {"a", "b"})
+
+
+class TestSentences(unittest.TestCase):
+    """Relecture du 2026-12-30 : phrases qui écartaient à tort une bonne voiture, et leurs voisines qui doivent toujours l'écarter."""
+
+    def found(self, text):
+        sig = signals.read({"title": "2016 Nissan Leaf", "description": text, "year": 2016})
+        return [x["code"] for x in sig["exclusions"]], [x["code"] for x in sig["penalties"]]
+
+    def test_a_repaired_battery_is_not_a_defect(self):
+        for text in ("Cellules remplacées par Nissan en 2024, facture", "Module de batterie remplacé sous garantie", "Cellule défectueuse remplacée en 2023", "On a fait remplacer une cellule",
+                     "Je viens de faire changer 2 cellules", "Les cellules ont été changées", "Remplacement de deux cellules fait en 2023", "Cellules faibles : aucune"):
+            self.assertEqual(self.found(text)[0], [], text)
+
+    def test_a_battery_still_to_repair_is_a_defect(self):
+        for text in ("Cellule de la batterie qui doit être remplacée", "Une cellule à remplacer", "Il faut changer un module de batterie", "Cellule faible", "Module de batterie défectueux", "Remplacer une cellule",
+                     "Prévoir le remplacement d'une cellule", "Cellule défectueuse qui doit être remplacée", "Batterie à remplacer", "La batterie doit être changée", "Entre en mode tortue", "Bad cell"):
+            self.assertEqual(self.found(text)[0], ["BATTERIE_DEFECTUEUSE"], text)
+
+    def test_false_breakdowns(self):
+        for text in ("Batterie 12V morte", "Batterie de 12 volts morte cet hiver, changée", "Je ne charge pas souvent à la maison", "Le chargeur ne charge pas", "Ne charge pas en charge rapide",
+                     "Bonne aussi pour pièces de rechange", "Mode tortue jamais vu", "Garantie non transférable", "Voiture avec détection d'angle mort", "Je ne roule plus assez", "La voiture n'est pas morte"):
+            self.assertEqual(self.found(text)[0], [], text)
+
+    def test_real_breakdowns(self):
+        for text in ("Ne démarre pas", "Ne charge plus", "Ne démarre pas : aucune idée pourquoi", "La voiture ne charge pas avec le chargeur fourni", "Le chargeur interne ne charge pas", "Batterie morte",
+                     "Vendue pour pièces", "Pour export ou pièces", "Non roulante", "Won't start"):
+            self.assertEqual(self.found(text)[0], ["EN_PANNE"], text)
+
+    def test_false_penalties(self):
+        for text in ("Traité contre la rouille", "Antirouille chaque année", "Rouille : aucune", "Rust free", "Rust check", "Réparation à faire : rien", "Réparations à faire: aucune", "Batterie 12v à remplacer",
+                     "Peu besoin d'entretien", "Rouille (non)", "Câble de recharge neuf"):
+            self.assertEqual(self.found(text), ([], []), text)
+
+    def test_real_penalties(self):
+        for text, code in (("Rouille bas de caisse", "ROUILLE"), ("Rouille : non traitée", "ROUILLE"), ("Some rust", "ROUILLE"), ("Pare-chocs à réparer", "REPARATION"), ("Réparation à faire : freins", "REPARATION"),
+                           ("Ne charge pas en charge rapide", "REPARATION"), ("Chargeur non inclus", "CABLE"), ("Le chargeur ne fonctionne plus", "CABLE")):
+            self.assertEqual(self.found(text), ([], [code]), text)
+
+    def test_a_battery_never_replaced_gets_no_credit(self):
+        for text in ("Batterie jamais changée", "Batterie non remplacée", "La batterie doit être remplacée", "Batterie remplacée : non"):
+            self.assertFalse(normalize.detect_mentions(text)["battery_replaced"], text)
+        for text in ("Batterie remplacée en 2022", "Nouvelle batterie"):
+            self.assertTrue(normalize.detect_mentions(text)["battery_replaced"], text)
+        self.assertFalse(normalize.detect_mentions("Sans pneus d'hiver")["winter_tires"])
+
+    def test_no_accident_written_as_a_list(self):
+        self.assertEqual(normalize.accident_flags("Accident : aucun. Bon aussi pour pièces de rechange"), [])
+        self.assertEqual(normalize.accident_flags("Accident : avant droit"), ["accident"])
 
 
 class TestReferenceSort(unittest.TestCase):

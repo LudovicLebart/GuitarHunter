@@ -14,7 +14,7 @@ FB = SETTINGS["disponibilite"]["facebook"]
 
 
 def row(id_, group="A_QUESTIONNER", score=40, checked_days=None, seen_h=100):
-    return {"id": id_, "link": f"https://exemple.invalide/{id_}", "note_group": group, "note_score": score, "last_seen_at": NOW - timedelta(hours=seen_h),
+    return {"id": id_, "source_id": id_, "link": f"https://exemple.invalide/{id_}", "note_group": group, "note_score": score, "last_seen_at": NOW - timedelta(hours=seen_h),
             "checked_at": None if checked_days is None else NOW - timedelta(days=checked_days)}
 
 
@@ -72,15 +72,32 @@ class FakeScraper:
 
 
 class TestSites(unittest.TestCase):
+    AD = "https://www.kijiji.ca/v-cars-trucks/ville/titre/123456"
+
+    def state(self, status=200, url=AD, title="2016 Nissan Leaf | Kijiji", source="kijiji"):
+        return av.site_state(source, "123456", status, url, title)
+
     def test_state_is_sold_only_on_proof(self):
-        ok = "https://www.kijiji.ca/v-cars-trucks/ville/titre/123"
-        self.assertEqual(av.site_state("kijiji", 200, ok, "Nissan Leaf"), av.ONLINE)
-        self.assertEqual(av.site_state("kijiji", 200, "https://www.kijiji.ca/b-autos/ville?adRemoved=123"), av.GONE)
-        self.assertEqual(av.site_state("kijiji", 200, "https://www.kijiji.ca/b-autos/ville"), av.GONE)
-        self.assertEqual(av.site_state("kijiji", 404, ok), av.GONE)
-        self.assertEqual(av.site_state("kijiji", 200, ok, "VENDU Nissan Leaf"), av.GONE)
-        self.assertEqual(av.site_state("kijiji", 503, ok), av.UNKNOWN)
-        self.assertEqual(av.site_state("autohebdo", 200, "https://exemple.invalide/ailleurs"), av.ONLINE)      # comportement non confirmé : jamais deviné
+        self.assertEqual(self.state(), av.ONLINE)
+        self.assertEqual(self.state(url="https://www.kijiji.ca/b-autos/ville?adRemoved=123456", title="Autos"), av.GONE)
+        self.assertEqual(self.state(status=404), av.GONE)
+        self.assertEqual(self.state(title="VENDU Nissan Leaf"), av.GONE)
+        self.assertEqual(self.state(status=503), av.UNKNOWN)
+
+    def test_an_unexpected_page_proves_nothing_either_way(self):
+        for source in ("kijiji", "autohebdo"):
+            self.assertEqual(self.state(url="https://exemple.invalide/", title="Accueil : Nissan Leaf et autres", source=source), av.UNKNOWN)
+            self.assertEqual(self.state(title="Êtes-vous un robot ?", source=source), av.UNKNOWN)            # même adresse, page anti-robot
+            self.assertEqual(self.state(source=source), av.ONLINE)
+        self.assertEqual(self.state(url="https://www.kijiji.ca/b-autos/ville"), av.UNKNOWN)
+
+    def test_sold_as_is_is_not_sold(self):
+        for title in ("2016 Nissan Leaf * VENDU TEL QUEL *", "Nissan Leaf 2017 vendue par particulier", "Leaf 2016 SV vendu avec pneus d'hiver", "Nissan Leaf SOLD AS IS",
+                      "Nissan Leaf doit être vendue !", "Nissan Leaf 2016 pas encore vendue", "Nissan Leaf non vendu"):
+            self.assertEqual(self.state(title=title), av.ONLINE, title)
+        for title in ("VENDU - Nissan Leaf 2016", "Vendue Nissan Leaf 2017", "Nissan Leaf 2016 (vendu)", "Leaf SV *** SOLD ***", "Nissan Leaf vendu | Autos | Kijiji",
+                      "Nissan Leaf 2016 déjà vendue merci", "Leaf 2016, plus disponible"):
+            self.assertEqual(self.state(title=title), av.GONE, title)
 
     def check(self, rows, fetch, seen=()):
         repo = FakeRepo(rows)
@@ -98,7 +115,7 @@ class TestSites(unittest.TestCase):
         self.assertFalse(any("vue" in u or "hier" in u for u in opened))
 
     def test_an_ad_still_online_is_kept_fresh(self):
-        gone, repo = self.check([row("k1")], lambda u: (200, "https://www.kijiji.ca/v-x/1", "Leaf"))
+        gone, repo = self.check([row("k1")], lambda u: (200, "https://www.kijiji.ca/v-x/k1", "Leaf"))
         self.assertEqual((gone, repo.sold, repo.seen, repo.states), (0, [], ["k1"], {"k1": av.ONLINE}))
 
     def test_refusal_stops_and_network_errors_prove_nothing(self):
@@ -158,6 +175,7 @@ class TestFacebook(unittest.TestCase):
         gate = FakeGate()
         out, repo, scraper, _ = self.run_([row("f1", score=90), row("f2", score=80), row("f3", score=70)], {"f1": "suspect", "f2": "blocked"}, gate=gate)
         self.assertEqual((scraper.visited, out["blocked"], repo.sold, gate.held), (["f1", "f2"], True, [], False))
+        self.assertEqual(repo.states, {"f1": av.UNKNOWN, "f2": av.BLOCKED})                            # les DEUX pages ouvertes sont comptées dans la journée
         self.assertEqual(self.run_([row("f1")], {}, gate=FakeGate(pause=60))[2].visited, [])          # pause en cours : aucune page
         self.assertEqual(self.run_([row("f1")], {}, gate=FakeGate(busy=True))[2].visited, [])
 
@@ -267,6 +285,9 @@ class TestLeafScraper(unittest.TestCase):
         self.assertIsNone(FacebookScraper._on_available_page(self.scraper, None))                  # guitares : rien de changé
         source = inspect.getsource(FacebookScraper.check_listing_availability)
         self.assertLess(source.index("if found_marker"), source.index("self._on_available_page(page)"))
+        for title, guitars, leaf in (("Leaf 2016 vendu tel quel", True, False), ("VENDU - Leaf 2016", True, True), ("Leaf 2016", False, False)):
+            self.assertEqual((bool(FacebookScraper._is_sold_title(self.scraper, title)), self.scraper._is_sold_title(title)), (guitars, leaf), title)
+        self.assertIn("self._is_sold_title(og_title)", source)
         self.scraper._on_available_page(FakePage(html(self.FULL), self.SHORT))
         self.assertEqual(self.scraper.last_page["description"], self.FULL)
 

@@ -124,7 +124,7 @@ def _polarity(key: str, evidence: str) -> Optional[bool]:
     text = normalize.normalize_text(evidence)
     affirmed = negated = False
     for m in re.finditer(pattern, text):
-        if normalize._NEGATION.search(text[max(0, m.start() - 30):m.start()]):
+        if normalize.negated_before(text, m.start()) or normalize.negated_after(text, m.end()):
             negated = True
         else:
             affirmed = True

@@ -8,6 +8,10 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from psycopg.types.json import Jsonb
 
+from backend.leaf.settings import SETTINGS
+
+_CHECKS = SETTINGS["disponibilite"]
+
 _COLUMNS = ("source", "source_id", "link", "title", "description", "year", "trim", "km", "battery_kwh_low",
             "battery_kwh_high", "battery_source", "soh_announced", "soh_evidence", "capacity_bars", "vin",
             "seller_type", "location", "latitude", "longitude", "distance_km", "verdict", "duplicate_of")
@@ -141,7 +145,8 @@ class LeafRepository:
         with self.pool.connection() as conn:
             rows = conn.execute("SELECT year, km, price FROM vehicle_deals WHERE status = 'active' AND year IS NOT NULL "
                                 "AND km IS NOT NULL AND price IS NOT NULL "
-                                "AND (source <> 'facebook' OR last_seen_at > now() - interval '14 days')").fetchall()
+                                "AND (source <> 'facebook' OR last_seen_at > now() - make_interval(days => %s))",
+                                (SETTINGS["scores"]["comparables_facebook_vus_depuis_jours"],)).fetchall()
         return [{"year": r["year"], "km": r["km"], "price": float(r["price"])} for r in rows]
 
     # ------------------------------------------------------------------ passages et configuration
@@ -168,7 +173,7 @@ class LeafRepository:
                                 "ORDER BY created_at DESC, id DESC LIMIT %s", (user_id, f"leaf_{source}", limit)).fetchall()
         return [r["outcome"] for r in rows]
 
-    def mark_stale_sold(self, days: int = 14, facebook_days: int = 60) -> int:
+    def mark_stale_sold(self, days: int = _CHECKS["ancien_apres_jours"], facebook_days: int = _CHECKS["ancien_apres_jours_facebook"]) -> int:
         """Annonces actives non revues depuis `days` jours : marquées vendues (nettoyage `LEAF_CLEANUP`). Facebook a une fenêtre
         PLUS LONGUE (`facebook_days`) : le scan ne lit que les 20 plus récentes, une annonce plus ancienne mais toujours en ligne
         n'est plus revue, donc une courte fenêtre la vendrait à tort ; sans aucune règle, une annonce vendue resterait affichée
@@ -219,7 +224,7 @@ class LeafRepository:
             row = conn.execute("SELECT analysis->'photos' AS p FROM vehicle_deals WHERE id = %s", (deal_id,)).fetchone()
         return (row or {}).get("p")
 
-    def count_ai_calls(self, action: str = "leaf_t2", hours: int = 24, ok_only: bool = False) -> int:
+    def count_ai_calls(self, action: str = "leaf_t2", hours: int = _CHECKS["fenetre_plafonds_h"], ok_only: bool = False) -> int:
         """Appels du modèle des dernières `hours` heures, pour le plafond quotidien. Par défaut tous (une tentative échouée est
         facturable) ; `ok_only` : seulement les réponses obtenues (plafond de l'Expert : un nouvel essai ne consomme pas deux places)."""
         with self.pool.connection() as conn:
@@ -271,14 +276,14 @@ class LeafRepository:
         de leur dernière vérification."""
         with self.pool.connection() as conn:
             return conn.execute(
-                "SELECT d.id, d.link, d.last_seen_at, d.analysis->'note'->>'group' AS note_group, "
+                "SELECT d.id, d.source_id, d.link, d.last_seen_at, d.analysis->'note'->>'group' AS note_group, "
                 "(d.analysis->'note'->>'score')::int AS note_score, (d.analysis->'availability'->>'at')::timestamptz AS checked_at "
                 "FROM vehicle_deals d JOIN user_vehicle_matches m ON m.deal_id = d.id AND m.user_id = %s AND NOT m.withdrawn "
                 "LEFT JOIN user_vehicle_state s ON s.deal_id = d.id AND s.user_id = m.user_id "
                 "WHERE d.status = 'active' AND d.source = %s AND COALESCE(s.is_rejected, false) = false ORDER BY d.id",
                 (user_id, source)).fetchall()
 
-    def count_facebook_checks(self, hours: int = 24) -> int:
+    def count_facebook_checks(self, hours: int = _CHECKS["fenetre_plafonds_h"]) -> int:
         """Pages Facebook ouvertes pour une vérification depuis `hours` heures, tous comptes confondus (Facebook ne voit qu'un serveur)."""
         with self.pool.connection() as conn:
             row = conn.execute("SELECT count(*) AS n FROM vehicle_deals WHERE source = 'facebook' AND "

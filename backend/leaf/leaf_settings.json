@@ -51,8 +51,54 @@
     "tps": 0.05, "tvq": 0.09975
   },
 
+  "lecture": {
+    "_aide": "Ce que backend/leaf/normalize.py lit dans une annonce : bornes plausibles, négations, santé écrite, équipement, mots d'alerte.",
+    "bornes": {"sante": [30.0, 100.0], "km": [1000, 400000], "annee": [2011, 2026]},
+    "negation": {
+      "_aide": "Une mention niée ne compte pas : « aucune rouille » (avant), « rouille : aucune » (apres), « batterie jamais changée » (dedans).",
+      "fenetre": 30,
+      "avant": "\\b(?:jamais|sans|aucun|aucune|rien|pas|non|ni|0|never|no)(?:['\\s]+(?:\\w+['\\s]+){0,3}?)?$",
+      "apres": "^\\s*[:=?(\\-]+\\s*(?:aucune?s?\\b(?!\\s+(?:idee|perforation))|rien\\b(?!\\s+de)|(?:non|no)\\b(?!\\s+(?:traite|repare|structur|perfor))|jamais\\b|never\\b|zero\\b|0\\b|none\\b|n/a\\b|absente?\\b)",
+      "dedans": "\\b(?:pas|jamais|non|not|never|doi(?:t|vent)|devr[a-z]+|besoin)\\b",
+      "capacite_comparee": "(?:contrairement|comparativement|versus|vs\\.?|plutot que|au lieu)\\s+(?:aux?\\s+|a\\s+la\\s+|la\\s+|les\\s+)?$"},
+    "capacites_connues": "\\b(24|30|40|62)\\s*kwh\\b",
+    "capacite_par_annee": {
+      "_aide": "[plus petite, plus grande] capacité possible quand l'annonce ne la dit pas ; versions : quand la version est connue",
+      "2016": {"defaut": [24, 30], "versions": {"SV": [30, 30], "SL": [30, 30]}}, "2017": {"defaut": [30, 30]}, "2018": {"defaut": [40, 40]}},
+    "versions": ["\\bleaf\\s*[-/]?\\s*(sl|sv|s)\\b", "\\b(sl|sv)\\b", "\\bmodele (s)\\b"],
+    "sante": [
+      "(?:\\bsoh\\b|sante(?: de la)? batterie|etat(?: de sante)?(?: de la)? batterie|battery health|leaf ?spy)[^0-9]{0,25}(\\d{2,3}(?:[.,]\\d)?)\\s*%",
+      "(\\d{2,3}(?:[.,]\\d)?)\\s*%\\s*(?:de\\s*)?(?:\\bsoh\\b|sante(?: de la)? batterie|battery health)",
+      "(\\d{2,3}(?:[.,]\\d)?)\\s*%\\s*(?:sur|selon|avec|par|d'apres|mesure[^a-z]{0,3}(?:sur|avec|par))\\s*leaf ?spy"],
+    "mots_alerte": {
+      "accident": "\\baccident",
+      "reconstruit": "\\breconstruit",
+      "vgr": "\\bvgr",
+      "salvage": "\\bsalvage",
+      "pour pieces": "\\bpour pieces(?!\\s+(?:de rechange|detachees|d'origine|et main))",
+      "a reparer": "\\ba reparer",
+      "non roulante": "\\bnon roulante",
+      "dommages importants": "\\bdommages importants"},
+    "mentions": {
+      "heat_pump": "pompe a chaleur|heat pump",
+      "winter_tires": "pneus? (?:d ?'? ?)?hiver|winter tires?",
+      "chademo": "chademo|charge rapide|recharge rapide",
+      "charging_cable": "cable (?:de )?(?:charge|recharge)|chargeur (?:portable|220|240|120|110)|evse",
+      "heated_seats": "(?:sieges?|bancs?)(?: (?:avant|arriere|av|arr|av/arr|et))* chauffants?|heated seats?",
+      "heated_wheel": "volant chauffant|heated (?:steering )?wheel",
+      "carfax": "carfax",
+      "battery_replaced": "batterie\\s+(?!12\\s*v)(?:(?!12\\s*v)\\S+\\s+){0,3}?(?:neuve|remplacee|changee)|nouvelle batterie(?!\\s*(?:de\\s*)?12\\s*v)|remplacement (?:de la |de )?batterie(?!\\s*(?:de\\s*)?12\\s*v)|(?:battery|batt)\\s+(?:was\\s+)?replaced|replaced (?:the )?battery|new battery(?!\\s*12\\s*v)"},
+    "titre_vendue": [
+      "(?<!etre )(?<!be )\\b(?:vendue?|sold)\\s*(?:$|[|)\\]*!:,./\\-])",
+      "^[^a-z0-9]*(?:vendue?|sold)\\s+(?:nissan|leaf|20\\d\\d)\\b",
+      "\\bdeja vendue?\\b",
+      "deal closed",
+      "plus disponible",
+      "no longer available"]
+  },
+
   "textes": {
-    "extrait_suite": 40,
+    "extrait_suite": 40, "fenetre_exceptions": 60,
     "barres": [
       "\\b(\\d{1,2})\\s*(?:/|sur)\\s*12\\s*barres?",
       "\\b(\\d{1,2})\\s*barres?\\s*(?:/|sur)\\s*12\\b",
@@ -75,22 +121,49 @@
     "manques": {"sante": "santé de la batterie", "kwh": "batterie de 24 ou 30 kWh", "km": "kilométrage", "vendeur": "particulier ou commerçant", "preuve_batterie": "preuve du remplacement de la batterie", "sante_photo": "santé lue sur une photo, à confirmer"}
   },
 
+  "_aide_textes": "Un texte à reconnaître est une expression, ou un objet {motif, sauf_avant, sauf_apres} : la mention ne compte pas si une exception est trouvée juste avant ou juste après elle. nie_apres : « rouille : aucune » ne compte pas non plus.",
   "exclusions": [
     {"code": "PAS_UNE_VOITURE", "libelle": "Batterie ou pièces vendues seules, pas une voiture", "sans_annee": true, "titre": ["^(?:batterie|battery|pieces?|parts?|roues?|mags?|pneus?|chargeur)\\b"]},
     {"code": "EN_PANNE", "libelle": "En panne ou pour pièces", "texte": [
-      "ne (?:demarre|recharge|charge) (?:pas|plus)", "ne roule plus", "non roulante?", "pour (?:export ou )?pieces", "(?:batterie|voiture|vehicule)[^.]{0,20}\\bmorte?\\b", "non transferable",
-      "(?:doesn't|does not|won't|will not) (?:start|charge|run)", "for parts", "not running"]},
-    {"code": "BATTERIE_DEFECTUEUSE", "libelle": "Batterie de traction à réparer", "texte": [
-      "cellules?[^.]{0,30}(?:remplac|defect|morte|faible|chang)", "(?:remplac|chang)[^.]{0,20}cellules?", "mode tortue", "turtle mode", "(?:bad|dead|weak) cell", "module[^.]{0,15}batterie[^.]{0,20}(?:remplac|defect)"]}
+      {"motif": "ne (?:demarre|recharge|charge) (?:pas|plus)", "sauf_avant": ["\\b(?:je|on|nous|vous|tu)\\s+$", "(?:chargeur(?! (?:interne|embarque|de bord))|cable|borne)[^.,;]{0,20}$"], "sauf_apres": ["^\\s*(?:souvent|beaucoup|jamais|tres|vite|jusqu|plus de|au[- ]dela|a (?:100|plein))", "^\\s*(?:en|sur|avec|au|aux|a|le|la|les)\\s+(?:les |le |la |une? |mode )?(?:(?:re)?charge rapide|rapide|bornes?|niveau|chademo|dc\\b)"]},
+      {"motif": "ne roule plus", "sauf_avant": ["\\b(?:je|on|nous|vous|tu)\\s+$"], "sauf_apres": ["^\\s*(?:assez|beaucoup|souvent)"]},
+      "non roulante?",
+      "\\bvendue?s? (?:seulement |uniquement )?pour (?:export ou )?pieces",
+      {"motif": "pour (?:export ou )?pieces(?!\\s+(?:de rechange|detachees|d'origine|et main))", "sauf_avant": ["\\b(?:autre|deuxieme)\\b[^.,;]{0,25}$"]},
+      {"motif": "(?:batterie(?!\\s*\\(?(?:d'|de |du |de la )?(?:12 ?-?v|auxiliaire|accessoire|acide|demarrage|cle\\b|manette|telecommande))|voiture|vehicule)(?:(?!\\b(?:pas|jamais)\\b)[^.]){0,20}(?<!angle )(?<!angles )(?<!point )\\bmortes?\\b", "sauf_avant": ["petite\\s+$"]},
+      {"motif": "non transferable", "sauf_avant": ["(?:garantie|abonnement|plan|rabais)[^.;]{0,30}$"]},
+      "(?:doesn't|does not|won't|will not) (?:start|charge|run)(?! (?:fast|often|at level|on (?:dc|chademo|fast)))",
+      "for parts",
+      "not running"]},
+    {"code": "BATTERIE_DEFECTUEUSE", "libelle": "Batterie de traction à réparer", "nie_apres": true, "texte": [
+      "(?:cellules?|modules?)[^.;]{0,30}(?:\\ba (?:remplacer|changer|reparer)|\\b(?:doi(?:t|vent)|devr[a-z]+|faut|faudra|besoin)(?: d'| )(?:etre )?(?:les? |la )?(?:remplac|chang|repar)[a-z]*)",
+      {"motif": "(?:cellules?|modules?[^.;]{0,15}batterie)[^.,;]{0,30}(?:defect[a-z]*|\\bmortes?\\b|\\bfaibles?\\b)", "sauf_avant": ["(?:remplacement|remplacee?s?|changee?s?|reparee?s?)[^.,;]{0,20}$"], "sauf_apres": ["^(?:(?!\\betre\\b)[^.,;]){0,40},?\\s*\\b(?:remplacee?s?|changee?s?|reparee?s?)\\b"]},
+      {"motif": "(?:remplacer|changer|reparer) (?:\\S+ ){0,3}?(?:cellules?|modules? (?:de (?:la )?)?batterie)", "sauf_avant": ["\\b(?:fait|(?:viens|venons|vient) de(?: faire)?)\\s+$"]},
+      "(?:remplacement|changement)[^.;]{0,15}cellules?[^.;]{0,20}(?:a (?:faire|prevoir)|necessaire|requis)",
+      "(?:prevoir|besoin|necessite)[^.;]{0,15}(?:remplacement|changement)[^.;]{0,15}cellules?",
+      {"motif": "batterie(?!\\s*\\(?(?:d'|de |du |de la )?(?:12 ?-?v|auxiliaire|accessoire|acide|demarrage|cle\\b|manette|telecommande))[^.,;]{0,20}(?:\\ba (?:remplacer|changer|reparer)|\\b(?:doi(?:t|vent)|devr[a-z]+|faut|faudra|besoin)(?: d'| )(?:etre )?(?:les? |la )?(?:remplac|chang|repar)[a-z]*)", "sauf_avant": ["petite\\s+$"]},
+      "(?:faut|faudra|doit|besoin de) (?:remplacer|changer) la batterie(?!\\s*\\(?(?:d'|de |du |de la )?(?:12 ?-?v|auxiliaire|accessoire|acide|demarrage|cle\\b|manette|telecommande))",
+      {"motif": "mode tortue|turtle mode", "sauf_apres": ["^[^.,;]{0,12}\\b(?:jamais|never)\\b"]},
+      {"motif": "(?:bad|dead|weak) cells?", "sauf_apres": ["^[^.;]{0,25}\\b(?:replaced|repaired|fixed)\\b"]}]}
   ],
   "exclusions_calculees": {
     "BATTERIE_FAIBLE": "Batterie trop faible", "HORS_BUDGET": "Trop chère avec les taxes"
   },
 
   "penalites": [
-    {"code": "ROUILLE", "libelle": "Rouille signalée", "points": 12, "texte": ["(?<!anti)(?<!anti-)(?<!anti )rouille", "\\brust(?!\\s?-?proof)"]},
-    {"code": "REPARATION", "libelle": "Réparation à faire", "points": 12, "texte": ["besoin (?:de |d')(?:reparation|entretien)", "reparations? a (?:faire|prevoir)", "a reparer", "needs? (?:repair|work)", "a remplacer"]},
-    {"code": "CABLE", "libelle": "Pas de câble de recharge", "points": 4, "texte": ["(?:chargeur|cable)[^.]{0,15}(?:missing|manquant|non inclus|pas inclus)", "sans (?:cable|chargeur)"]}
+    {"code": "ROUILLE", "libelle": "Rouille signalée", "points": 12, "nie_apres": true, "texte": [
+      {"motif": "rouille", "sauf_avant": ["anti[ -]?$", "contre\\s+(?:la\\s+)?$"]},
+      "\\brust(?!\\s?-?(?:proof|check|free|coat|protect|inhibit))"]},
+    {"code": "REPARATION", "libelle": "Réparation à faire", "points": 12, "nie_apres": true, "texte": [
+      {"motif": "besoin (?:de |d')(?:reparation|entretien)", "sauf_avant": ["\\b(?:peu|moins)\\s+(?:de\\s+)?$"]},
+      "reparations? a (?:faire|prevoir)",
+      {"motif": "a (?:reparer|remplacer)", "sauf_avant": ["(?:12 ?-?v(?:olts?)?|essuie[- ]glaces?|balais?|filtres?|ampoules?)[^.,;]{0,15}$"]},
+      "needs? (?:repair|work)",
+      {"motif": "ne (?:re)?charge (?:pas|plus) (?:en|sur|avec|au|le|la) (?:les |le |la |mode )?(?:(?:re)?charge rapide|rapide|bornes? rapides?|niveau 3|chademo|dc\\b)", "sauf_avant": ["\\b(?:je|on|nous|vous|tu)\\s+$"]}]},
+    {"code": "CABLE", "libelle": "Pas de câble de recharge", "points": 4, "nie_apres": true, "texte": [
+      "(?:chargeur|cable)[^.]{0,15}(?:missing|manquant|non inclus|pas inclus)",
+      "sans (?:cable|chargeur)",
+      "(?:chargeur(?! (?:interne|embarque|de bord))|cable)[^.,;]{0,20}(?:ne (?:(?:re)?charge|fonctionne|marche) (?:pas|plus)|brisee?|defectueux)"]}
   ],
 
   "jumelles": {
@@ -104,7 +177,7 @@
     "sante_supposee": [75.0, 90.0], "sante_supposee_remplacee": [95.0, 100.0],
     "bareme_batterie": [[90, 10], [85, 8], [80, 5]], "bareme_batterie_sinon": 2,
     "equipement": {"heat_pump": 4, "winter_tires": 3, "heated_seats": 2, "heated_wheel": 1},
-    "comparables_min": 15
+    "comparables_min": 15, "comparables_facebook_vus_depuis_jours": 14
   },
   "verdict": {"sante_douteuse_sous": 85.0, "barres_douteuses_max": 9, "sante_forte_des": 88.0, "trop_cher_pct": 15.0, "prix_correct_pct": 5.0},
   "portier": {"sante_min": 80.0},
@@ -112,15 +185,17 @@
   "doublons": {"ecart_km": 0.01, "distance_max_km": 10.0, "distance_sans_km": 1.0, "ecart_prix": 0.01},
 
   "rythme": {
+    "attente_entre_requetes_s": 2.0, "delai_max_requete_s": 25, "facebook_annonces_max": 20,
     "boucle_s": 60, "nettoyage_h": 6, "nouvel_essai_s": 600, "attente_navigateur_s": 120,
     "alerte_apres_echecs": 3, "notifications_individuelles_max": 5
   },
 
   "disponibilite": {
-    "ancien_apres_jours": 14, "ancien_apres_jours_facebook": 60,
+    "ancien_apres_jours": 14, "ancien_apres_jours_facebook": 60, "fenetre_plafonds_h": 24,
     "sites": {"max_par_passage": 5, "attente_entre_verifications_h": 20,
-      "kijiji": {"adresse_retiree": ["adremoved="], "adresse_valide": "/v-"},
-      "autohebdo": {"adresse_retiree": [], "adresse_valide": null}},
+      "_aide": "vendue : seulement si l'adresse finale contient une marque de retrait (ou page 404/410, ou titre « vendue »). en ligne : l'adresse garde le numéro de l'annonce et le titre parle de la voiture. Sinon on ne sait pas.",
+      "titre_attendu": "leaf",
+      "kijiji": {"adresse_retiree": ["adremoved="]}, "autohebdo": {"adresse_retiree": []}},
     "facebook": {"max_pages_par_jour": 10, "min_pages_par_visite": 4, "pause_entre_pages_s": 20,
       "revue_apres_jours": {"BONNE": 1, "A_QUESTIONNER": 2, "FAIBLE": 7, "ECARTEE": 14}, "temoin_vu_depuis_h": 30}
   },

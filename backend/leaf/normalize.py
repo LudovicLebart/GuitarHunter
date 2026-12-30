@@ -8,9 +8,14 @@ import re
 import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
-SOH_MIN, SOH_MAX = 30.0, 100.0
-KM_MIN, KM_MAX = 1_000, 400_000
-YEAR_MIN, YEAR_MAX = 2011, 2026
+from backend.leaf.settings import SETTINGS, first_match, rx
+
+_READ = SETTINGS["lecture"]                               # bornes, négations et expressions : `leaf_settings.json`, jamais ici
+SOH_MIN, SOH_MAX = _READ["bornes"]["sante"]
+KM_MIN, KM_MAX = _READ["bornes"]["km"]
+YEAR_MIN, YEAR_MAX = _READ["bornes"]["annee"]
+_NOT = _READ["negation"]
+_MENTIONS = _READ["mentions"]
 
 
 def normalize_text(text: Optional[str]) -> str:
@@ -42,55 +47,43 @@ def parse_km(text: Optional[str]) -> Optional[int]:
     return value if KM_MIN <= value <= KM_MAX else None
 
 
+def negated_before(text: str, start: int) -> bool:
+    """« aucune rouille » : la négation est juste avant la mention (sans virgule entre les deux)."""
+    return bool(rx(_NOT["avant"]).search(text[max(0, start - _NOT["fenetre"]):start]))
+
+
+def negated_after(text: str, end: int) -> bool:
+    """« rouille : aucune » : la réponse suit la mention."""
+    return bool(rx(_NOT["apres"]).search(text[end:end + _NOT["fenetre"]]))
+
+
 def parse_trim(text: Optional[str]) -> Optional[str]:
     """S / SV / SL, sinon None (jamais « ? » : l'absence d'information reste explicite)."""
-    t = normalize_text(text)
-    m = re.search(r"\bleaf\s*[-/]?\s*(sl|sv|s)\b", t)
-    if m:
-        return m.group(1).upper()
-    m = re.search(r"\b(sl|sv)\b", t)
-    if m:
-        return m.group(1).upper()
-    if re.search(r"\bmodele s\b", t):
-        return "S"
-    return None
+    m = first_match(_READ["versions"], normalize_text(text))
+    return m.group(1).upper() if m else None
 
 
 def battery_info(year: Optional[int], trim: Optional[str], text: Optional[str] = None
                  ) -> Tuple[Optional[int], Optional[int], str]:
     """(kwh_bas, kwh_haut, source). source : 'stated' | 'inferred' | 'unknown'.
-    2016 S (ou trim inconnu) : 24 ou 30 kWh possibles -> (24, 30)."""
+    Capacité non dite : table `lecture.capacite_par_annee` (2016 sans version connue : 24 ou 30 kWh possibles)."""
     t = normalize_text(text)
-    for m in re.finditer(r"\b(24|30|40|62)\s*kwh\b", t):
-        if _NEGATION.search(t[max(0, m.start() - 30):m.start()]) or re.search(
-                r"(?:contrairement|comparativement|versus|vs\.?|plutot que|au lieu)\s+(?:aux?\s+|a\s+la\s+|la\s+|les\s+)?$",
-                t[max(0, m.start() - 30):m.start()]):
-            continue
-        k = int(m.group(1))
-        return k, k, "stated"
-    if year == 2018:
-        return 40, 40, "inferred"
-    if year == 2017:
-        return 30, 30, "inferred"
-    if year == 2016:
-        return (30, 30, "inferred") if trim in ("SV", "SL") else (24, 30, "inferred")
-    return None, None, "unknown"
-
-
-_SOH_PATTERNS = [
-    re.compile(r"(?:\bsoh\b|sante(?: de la)? batterie|etat(?: de sante)?(?: de la)? batterie|battery health|leaf ?spy)"
-               r"[^0-9]{0,25}(\d{2,3}(?:[.,]\d)?)\s*%"),
-    re.compile(r"(\d{2,3}(?:[.,]\d)?)\s*%\s*(?:de\s*)?(?:\bsoh\b|sante(?: de la)? batterie|battery health)"),
-    # « ~50 % sur LeafSpy », « 87 % selon LeafSpy » : le pourcentage PRÉCÈDE la mention de l'outil
-    re.compile(r"(\d{2,3}(?:[.,]\d)?)\s*%\s*(?:sur|selon|avec|par|d'apres|mesure[^a-z]{0,3}(?:sur|avec|par))\s*leaf ?spy"),
-]
+    for m in rx(_READ["capacites_connues"]).finditer(t):
+        compared = rx(_NOT["capacite_comparee"]).search(t[max(0, m.start() - _NOT["fenetre"]):m.start()])
+        if not compared and not negated_before(t, m.start()):
+            return int(m.group(1)), int(m.group(1)), "stated"
+    known = _READ["capacite_par_annee"].get(str(year))
+    if not known:
+        return None, None, "unknown"
+    low, high = known.get("versions", {}).get(trim, known["defaut"])
+    return low, high, "inferred"
 
 
 def extract_soh(text: Optional[str]) -> Optional[Tuple[float, str]]:
     """(pourcentage, preuve) si l'annonce donne explicitement l'état de santé de la batterie."""
     t = normalize_text(text)
-    for pat in _SOH_PATTERNS:
-        m = pat.search(t)
+    for pattern in _READ["sante"]:
+        m = rx(pattern).search(t)
         if m:
             value = float(m.group(1).replace(",", "."))
             if SOH_MIN <= value <= SOH_MAX:
@@ -101,7 +94,6 @@ def extract_soh(text: Optional[str]) -> Optional[Tuple[float, str]]:
 def extract_capacity_bars(text: Optional[str]) -> Optional[Tuple[int, str]]:
     """(barres sur 12, preuve) : « 11/12 barres », « 10 sur 12 barres », « 6 barres / 12 », « ÉTAT DE LA BATTERIE 7/12 », « autonomie 100 km 7/12 ».
     Les formes reconnues sont dans `leaf_settings.json` (« 12/12 mois » et une date n'y sont pas des jauges)."""
-    from backend.leaf.settings import SETTINGS, first_match
     m = first_match(SETTINGS["textes"]["barres"], normalize_text(text))
     if m:
         bars = int(m.group(1))
@@ -110,43 +102,24 @@ def extract_capacity_bars(text: Optional[str]) -> Optional[Tuple[int, str]]:
     return None
 
 
-_ACCIDENT_WORDS = ("accident", "reconstruit", "vgr", "salvage", "pour pieces", "a reparer",
-                   "non roulante", "dommages importants")
-_NEGATION = re.compile(r"\b(?:jamais|sans|aucun|aucune|rien|pas|non|ni|0|never|no)(?:['\s]+(?:\w+['\s]+){0,3}?)?$")
-
-
 def accident_flags(text: Optional[str]) -> List[str]:
-    """Mots d'alerte (accident, reconstruit, pièces...) HORS négations (« jamais accidentée »)."""
+    """Mots d'alerte (accident, reconstruit, pièces...) HORS négations (« jamais accidentée », « accident : aucun »)."""
     t = normalize_text(text)
-    found: List[str] = []
-    for word in _ACCIDENT_WORDS:
-        for m in re.finditer(r"\b" + re.escape(word), t):
-            if _NEGATION.search(t[max(0, m.start() - 30):m.start()]):
-                continue
-            if word not in found:
-                found.append(word)
-            break
-    return found
-
-
-_MENTIONS = {
-    "heat_pump": r"pompe a chaleur|heat pump",
-    "winter_tires": r"pneus? (?:d ?'? ?)?hiver|winter tires?",
-    "chademo": r"chademo|charge rapide|recharge rapide",
-    "charging_cable": r"cable (?:de )?(?:charge|recharge)|chargeur (?:portable|220|240|120|110)|evse",
-    "heated_seats": r"(?:sieges?|bancs?)(?: (?:avant|arriere|av|arr|av/arr|et))* chauffants?|heated seats?",
-    "heated_wheel": r"volant chauffant|heated (?:steering )?wheel",
-    "carfax": r"carfax",
-    "battery_replaced": r"batterie\s+(?!12\s*v)(?:(?!12\s*v)\S+\s+){0,3}?(?:neuve|remplacee|changee)"
-                        r"|nouvelle batterie(?!\s*(?:de\s*)?12\s*v)"
-                        r"|remplacement (?:de la |de )?batterie(?!\s*(?:de\s*)?12\s*v)"
-                        r"|(?:battery|batt)\s+(?:was\s+)?replaced|replaced (?:the )?battery|new battery(?!\s*12\s*v)",
-}
+    return [word for word, pattern in _READ["mots_alerte"].items()
+            if any(not negated_before(t, m.start()) and not negated_after(t, m.end()) for m in rx(pattern).finditer(t))]
 
 
 def detect_mentions(text: Optional[str]) -> Dict[str, bool]:
+    """Équipement et faits AFFIRMÉS : « sans pneus d'hiver », « batterie jamais changée » et « batterie qui doit être changée » ne comptent pas."""
     t = normalize_text(text)
-    return {k: bool(re.search(p, t)) for k, p in _MENTIONS.items()}
+    return {k: any(not negated_before(t, m.start()) and not negated_after(t, m.end()) and not rx(_NOT["dedans"]).search(m.group(0))
+                   for m in rx(pattern).finditer(t)) for k, pattern in _MENTIONS.items()}
+
+
+def is_sold_title(title: Optional[str]) -> bool:
+    """Titre qui dit que la voiture est VENDUE (« VENDU - Leaf 2016 »). « Vendue telle quelle », « vendue par... » ou « non vendue » : non."""
+    t = normalize_text(title)
+    return any(not negated_before(t, m.start()) for p in _READ["titre_vendue"] for m in rx(p).finditer(t))
 
 
 def normalize_listing(raw: Dict[str, Any]) -> Dict[str, Any]:

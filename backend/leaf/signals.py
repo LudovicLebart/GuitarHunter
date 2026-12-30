@@ -1,11 +1,12 @@
 """Ce que le TEXTE d'une annonce Leaf dit et que la note utilise : fonctions PURES. Chaque signal garde son extrait (texte normalisé), pour que
 la raison affichée soit vérifiable. Les expressions sont dans `leaf_settings.json` ; une mention niée (« aucune rouille ») ne compte pas."""
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
 
 from backend.leaf import normalize
 from backend.leaf.settings import SETTINGS, first_match, rx
 
 EXCERPT_AFTER = SETTINGS["textes"]["extrait_suite"]
+EXCEPTION_WINDOW = SETTINGS["textes"]["fenetre_exceptions"]
 
 
 def _excerpt(text: str, start: int, end: int) -> str:
@@ -17,11 +18,21 @@ def _excerpt(text: str, start: int, end: int) -> str:
     return (text[start:end] + tail).strip(" ,;:-")
 
 
-def stated(patterns: Iterable[str], text: str) -> Optional[str]:
-    """Extrait de la première mention AFFIRMÉE, ou None (absente, ou seulement niée)."""
+def _excepted(rule: Dict[str, Any], text: str, start: int, end: int) -> bool:
+    """Une exception du motif est écrite juste avant ou juste après (« traité CONTRE LA rouille », « cellule défectueuse REMPLACÉE »)."""
+    return any(rx(p).search(text[max(0, start - EXCEPTION_WINDOW):start]) for p in rule.get("sauf_avant", ())) \
+        or any(rx(p).search(text[end:end + EXCEPTION_WINDOW]) for p in rule.get("sauf_apres", ()))
+
+
+def stated(patterns: Iterable[Union[str, Dict[str, Any]]], text: str, denied_after: bool = False) -> Optional[str]:
+    """Extrait de la première mention AFFIRMÉE, ou None (absente, niée ou couverte par une exception). `denied_after` : « rouille : aucune »
+    compte aussi comme une négation (jamais pour une panne : « ne démarre pas : aucune idée pourquoi » reste une panne)."""
     for p in patterns:
-        for m in rx(p).finditer(text):
-            if not normalize._NEGATION.search(text[max(0, m.start() - 30):m.start()]):
+        rule = {"motif": p} if isinstance(p, str) else p
+        for m in rx(rule["motif"]).finditer(text):
+            if normalize.negated_before(text, m.start()) or (denied_after and normalize.negated_after(text, m.end())):
+                continue
+            if not _excepted(rule, text, m.start(), m.end()):
                 return _excerpt(text, m.start(), m.end())
     return None
 
@@ -40,7 +51,7 @@ def exclusions(title: str, text: str, year: Optional[int]) -> List[Dict[str, Any
     for rule in SETTINGS["exclusions"]:
         if rule.get("sans_annee") and year is not None:
             continue
-        found = stated(rule["titre"], title) if "titre" in rule else stated(rule["texte"], text)
+        found = stated(rule["titre"], title) if "titre" in rule else stated(rule["texte"], text, rule.get("nie_apres", False))
         if found:
             out.append({"code": rule["code"], "label": rule["libelle"], "evidence": found})
     return out
@@ -49,7 +60,7 @@ def exclusions(title: str, text: str, year: Optional[int]) -> List[Dict[str, Any
 def penalties(text: str) -> List[Dict[str, Any]]:
     out = []
     for rule in SETTINGS["penalites"]:
-        found = stated(rule["texte"], text)
+        found = stated(rule["texte"], text, rule.get("nie_apres", False))
         if found:
             out.append({"code": rule["code"], "label": rule["libelle"], "points": rule["points"], "evidence": found})
     return out

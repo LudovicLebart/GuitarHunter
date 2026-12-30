@@ -12,25 +12,28 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
+from backend.leaf.normalize import is_sold_title, normalize_text
 from backend.leaf.settings import SETTINGS
 from backend.leaf.sources import BlockedError, fetch_page
-from backend.sold_markers import find_sold_marker
 
 _SITES, _FB = SETTINGS["disponibilite"]["sites"], SETTINGS["disponibilite"]["facebook"]
 ONLINE, GONE, UNKNOWN, BLOCKED = "online", "gone", "unknown", "blocked"
 
 
-def site_state(source: str, status: int, final_url: str, title: str = "") -> str:
-    """État d'une annonce Kijiji/AutoHebdo d'après la réponse du site. Dans le doute : `unknown`, jamais « vendue »."""
+def site_state(source: str, source_id: str, status: int, final_url: str, title: str = "") -> str:
+    """État d'une annonce Kijiji/AutoHebdo d'après la réponse du site. Il faut une preuve dans les DEUX sens : une page d'accueil ou une page
+    anti-robot (réponse 200 elle aussi) ne dit ni « vendue » ni « en ligne »."""
     rule = _SITES[source]
     if status in (404, 410):
         return GONE
     if status != 200:
         return UNKNOWN
     url = (final_url or "").lower()
-    if any(mark in url for mark in rule["adresse_retiree"]) or (rule["adresse_valide"] and rule["adresse_valide"] not in url):
+    if any(mark in url for mark in rule["adresse_retiree"]):
         return GONE
-    return GONE if find_sold_marker(title) else ONLINE
+    if not source_id or source_id.lower() not in url or _SITES["titre_attendu"] not in normalize_text(title):
+        return UNKNOWN
+    return GONE if is_sold_title(title) else ONLINE
 
 
 def due_facebook(rows: Sequence[Dict[str, Any]], now: datetime, seats: int) -> List[Dict[str, Any]]:
@@ -81,7 +84,7 @@ class AvailabilityChecker:
                     and (r["checked_at"] is None or now - r["checked_at"] >= wait)]
             for row in sorted(rows, key=lambda r: r["last_seen_at"])[:_SITES["max_par_passage"]]:
                 try:
-                    state = site_state(source, *self._fetch(row["link"]))
+                    state = site_state(source, row["source_id"], *self._fetch(row["link"]))
                 except BlockedError as e:
                     self.log.warning(f"[Leaf] {source} refuse la vérification des annonces : arrêt ({e}).")
                     break
@@ -163,6 +166,7 @@ class AvailabilityChecker:
                 return
             if state == "suspect":
                 suspects.append(row)
+                self._record(row, UNKNOWN)                       # page ouverte : comptée tout de suite, même si la visite s'arrête avant le témoin
                 continue
             loaded += state == ONLINE
             self._record(row, state)
@@ -181,9 +185,9 @@ class AvailabilityChecker:
             out["blocked"] = state == BLOCKED
         else:
             proven = loaded >= len(suspects)
-        for row in suspects:
-            self._record(row, GONE if proven else UNKNOWN)
-            out["gone"] += proven
+        for row in suspects if proven else ():
+            self._record(row, GONE)
+            out["gone"] += 1
         if not proven:
             self.log.warning(f"[Leaf] {len(suspects)} annonce(s) peut-être retirée(s), non marquée(s) : aucune fiche témoin ne s'est chargée.")
 

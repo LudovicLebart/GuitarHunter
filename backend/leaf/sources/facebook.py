@@ -13,6 +13,8 @@ import logging
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from backend.leaf.settings import SETTINGS
+
 SOURCE = "facebook"
 SEARCH_QUERY = "nissan leaf"
 ITEM_URL = "https://www.facebook.com/marketplace/item/{id}/"
@@ -52,6 +54,7 @@ def _scan_config(scan: Dict[str, Any], location: str, max_ads: int) -> Dict[str,
 def _scraper_class():
     """Scraper des guitares, avec deux différences propres à Leaf : le tri par ville est laissé au pipeline (GPS), et la fiche ouverte est lue en
     entier (`facebook_page.read_page` : texte non coupé, kilométrage, type de vendeur). Import tardif : Playwright seulement si nécessaire."""
+    from backend.leaf.normalize import is_sold_title
     from backend.leaf.sources.facebook_page import read_page
     from backend.scraping.core import FacebookScraper
 
@@ -81,6 +84,9 @@ def _scraper_class():
             self.last_page = None
             return super().check_listing_availability(url)
 
+        def _is_sold_title(self, title):                        # « vendu tel quel » n'est pas « vendu » (règle propre à Leaf)
+            return is_sold_title(title)
+
         def _on_available_page(self, page):
             short = page.locator('meta[property="og:description"]').first.get_attribute("content", timeout=self.config.timeout_selector)
             self.last_page = self._read(page, short) or None
@@ -101,7 +107,7 @@ def make_checker(logger: logging.Logger):
 
 
 def collect_facebook(scan: Dict[str, Any], logger: Optional[logging.Logger] = None,
-                     scraper_factory: Callable[..., Any] = _make_scraper, max_ads: int = 20,
+                     scraper_factory: Callable[..., Any] = _make_scraper, max_ads: int = SETTINGS["rythme"]["facebook_annonces_max"],
                      should_skip: Optional[Callable[[str, Any], bool]] = None, stop_event: Optional[Any] = None
                      ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """(annonces brutes, passage au format de `collect_sources`). `scan['facebook_city']` = {'id': ID/slug Facebook, 'name'} ;

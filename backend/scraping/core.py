@@ -853,6 +853,10 @@ class FacebookScraper:
         finally:
             page.close()
 
+    def _is_sold_title(self, title):
+        """Marqueur de vente dans le titre d'une fiche vérifiée (`sold_markers`, partagé avec les guitares). Leaf a sa propre règle."""
+        return find_sold_marker(title)
+
     def _on_available_page(self, page):
         """Appelé quand une fiche vérifiée est toujours en ligne, avant de la fermer. Rien par défaut ; Leaf y relit le texte."""
 
@@ -909,7 +913,7 @@ class FacebookScraper:
             # Facebook gate le prix/les photos pour une session non authentifiée (voir CLAUDE.md).
             og_title = page.locator('meta[property="og:title"]').get_attribute('content')
             self.last_check_loaded = bool(og_title)
-            title_sold_marker = find_sold_marker(og_title)
+            title_sold_marker = self._is_sold_title(og_title)
             if title_sold_marker:
                 self.logger.info(f"   🚫 Marqueur de vente trouvé dans le titre ('{title_sold_marker}'): '{og_title}'")
                 return False

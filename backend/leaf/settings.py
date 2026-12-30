@@ -1,6 +1,6 @@
-"""Réglages de Leaf Hunter : lit `leaf_settings.json` une seule fois, au démarrage. Aucun seuil, barème, texte à reconnaître ou délai de la
-note, des exclusions et de la vérification des ventes n'est écrit dans le code : le fichier JSON est la seule source (consigne utilisateur,
-2026-12-30). Un fichier absent ou cassé LÈVE au démarrage : une note calculée avec des réglages devinés serait pire que pas de note."""
+"""Réglages de Leaf Hunter : lit `leaf_settings.json` une seule fois, au démarrage. Seuils, barèmes, phrases à reconnaître et délais de la
+lecture d'une annonce, de la note, des exclusions et de la vérification des ventes sont dans ce fichier (consigne utilisateur, 2026-12-30).
+Restent dans le code : la forme d'une année et d'un kilométrage écrits, et la lecture propre à chaque site (`sources/`). Un fichier absent ou cassé LÈVE au démarrage : une note calculée avec des réglages devinés serait pire que pas de note."""
 import json
 import os
 import re

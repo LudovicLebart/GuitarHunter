@@ -3,10 +3,12 @@ import re
 import time
 from typing import Optional, Tuple
 
+from backend.leaf.settings import SETTINGS
+
 USER_AGENT = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
               "Chrome/124.0 Safari/537.36")
-REQUEST_DELAY_S = 2.0       # pause minimale entre deux requêtes (politesse)
-TIMEOUT_S = 25
+REQUEST_DELAY_S = SETTINGS["rythme"]["attente_entre_requetes_s"]       # pause minimale entre deux requêtes (politesse)
+TIMEOUT_S = SETTINGS["rythme"]["delai_max_requete_s"]
 
 
 class BlockedError(Exception):
