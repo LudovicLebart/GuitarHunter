@@ -171,7 +171,7 @@ class TestNote(unittest.TestCase):
         self.assertEqual(len(set(scores)), 4)
 
     def test_replaced_battery_uses_the_new_capacity(self):
-        n = note.compute_note(L(title="2016 Nissan Leaf", description="Batterie 30 kWh changée pour une 40 en 2021"))
+        n = note.compute_note(L(title="2016 Nissan Leaf", description="Batterie remplacée par une 40 kWh il y a trois ans"))
         self.assertIn("preuve du remplacement de la batterie", n["missing"])
         self.assertEqual(next(p for p in n["parts"] if p["key"] == "hiver")["points"], 30)
 
